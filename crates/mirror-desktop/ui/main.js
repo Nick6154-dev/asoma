@@ -25,6 +25,8 @@ let session = null;
 let fullscreen = false;
 let quietTimer = 0;
 let shape = 0;
+/** Degrees to the left that the person has turned the picture. */
+let turn = 0;
 let relay = null;
 let relayQr = null;
 
@@ -35,7 +37,7 @@ function render() {
   document.documentElement.lang = language;
   for (const node of document.querySelectorAll('[data-text]')) node.textContent = text[node.dataset.text];
   element('fullscreen').lastElementChild.textContent = fullscreen ? text.windowed : text.fullscreen;
-  for (const id of ['fullscreen', 'stop']) element(id).title = element(id).textContent.trim();
+  for (const id of ['rotate', 'fullscreen', 'stop']) element(id).title = element(id).textContent.trim();
   [element('title').textContent, element('lead').textContent] = text[notice ?? 'idle'];
   document.body.classList.toggle('troubled', notice === 'lost' || notice === 'failed');
   if (!status) return;
@@ -172,6 +174,7 @@ function end(reason) {
     // Closing at once would drop the message.
     setTimeout(() => peer.close(), 200);
     video.srcObject = null;
+    setTurn(0);
     if (fullscreen) setFullscreen(false);
     setState('idle');
     if (shape) invoke('fit_window', { picture: null });
@@ -211,16 +214,30 @@ async function setFullscreen(enabled) {
   render();
 }
 
+function setTurn(degrees) {
+  turn = degrees % 360;
+  video.style.rotate = `${-turn}deg`;
+  video.classList.toggle('sideways', turn % 180 !== 0);
+}
+
+/** Safari sends an upright picture even if the device is on its side, and does not say so. */
+function rotate() {
+  setTurn(turn + 90);
+  fitWindow();
+}
+
 /** Gives the window the shape of the device, also after a rotation. */
 async function fitWindow() {
-  const { videoWidth: width, videoHeight: height } = video;
+  const picture = [video.videoWidth, video.videoHeight];
+  if (turn % 180) picture.reverse();
+  const [width, height] = picture;
   if (!session || !width || !height) return;
   const latest = width / height;
   if (isClose(latest, shape)) return;
   shape = latest;
   // Windows applies the size later and, rarely, not at all: check it once.
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    await invoke('fit_window', { picture: [width, height] });
+    await invoke('fit_window', { picture });
     await new Promise((done) => setTimeout(done, FIT_CHECK_MS));
     if (shape !== latest || isClose(innerWidth / innerHeight, latest)) return;
   }
@@ -245,6 +262,7 @@ video.addEventListener('playing', () => {
 });
 video.addEventListener('resize', fitWindow);
 video.addEventListener('dblclick', () => setFullscreen(!fullscreen));
+element('rotate').addEventListener('click', rotate);
 element('fullscreen').addEventListener('click', () => setFullscreen(!fullscreen));
 element('stop').addEventListener('click', () => end(null));
 element('renew').addEventListener('click', async () => {
@@ -267,6 +285,7 @@ addEventListener('keydown', ({ key }) => {
   wake();
   if (key === 'Escape' && document.body.classList.contains('help')) closeHelp();
   if (!session) return;
+  if (key === 'r' || key === 'R') rotate();
   if (key === 'F11') setFullscreen(!fullscreen);
   if (key === 'Escape' && fullscreen) setFullscreen(false);
 });

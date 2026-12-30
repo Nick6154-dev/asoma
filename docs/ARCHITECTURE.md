@@ -54,13 +54,16 @@ Un código de seis caracteres impide que otro dispositivo de la red envíe su pa
 - Quien controla la página podría cambiar su código. Por eso su dirección se puede cambiar en los ajustes, y con `page = ""` no se usa ninguna.
 - Si la página no responde, el programa vuelve al modo local.
 
-### 5. Detectar que el dispositivo desaparece
+### 5. Girar a mano
+Safari captura la pantalla del iPhone siempre en vertical y no marca el giro en la imagen. La página tampoco lo sabe cuando hay otra app delante. Por eso la ventana tiene un botón: es la persona quien ve cuál es la posición correcta. El giro es una transformación de CSS y no vuelve a codificar nada.
+
+### 6. Detectar que el dispositivo desaparece
 Al cerrar Safari no llega ninguna despedida. La ventana cuenta cada segundo los datos y las respuestas de comprobación. Tras 4 segundos sin ninguna, avisa; tras 10, termina. Contar las comprobaciones evita confundir una pantalla quieta con un corte.
 
-### 6. Qué lleva el ejecutable
+### 7. Qué lleva el ejecutable
 `asoma.exe` incluye la interfaz y la página. Solo depende de WebView2, que ya está en Windows 11 y en casi todos los Windows 10. El instalador lo incluye completo (288 MB) para no necesitar Internet.
 
-### 7. Cable USB, pendiente
+### 8. Cable USB, pendiente
 La vía conocida es la de QuickTime. En Windows exige sustituir el controlador de Apple por otro genérico, con permisos de administrador. Por ahora solo se detecta el dispositivo.
 
 ## Límites

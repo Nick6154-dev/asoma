@@ -40,6 +40,7 @@ You should not see this warning: the QR code opens `asoma.kante.cc`. It only app
 
 ## Limitations
 
+- **Turning by hand.** Safari does not say when you turn the device, so the picture may be sideways. Press **Rotate** or the R key.
 - **No sound.** Safari only shares the picture.
 - **No cable connection.** The program detects a device connected by USB, but cannot receive its picture yet.
 - **Protected apps.** Some video apps may hide their content while the screen is shared.
@@ -95,7 +96,7 @@ The program is written to `target/release/asoma.exe`. The design is in [docs/ARC
 | Feature | Status |
 |---|---|
 | Sharing from an iPhone and an iPad over Wi-Fi | Tested with real devices |
-| The page `asoma.kante.cc` | Tested with Chrome; Safari pending |
+| The page `asoma.kante.cc` | Tested with a real iPhone |
 | Screen rotation and lost connection warning | Tested with Chrome; real device pending |
 | Installer | Built, not tested |
 | Windows 11 | Not tested |

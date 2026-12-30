@@ -218,6 +218,21 @@ try {
   const size = () => viewer.run(`innerWidth + 'x' + innerHeight + ' for ' + document.getElementById('video').videoWidth + 'x' + document.getElementById('video').videoHeight`);
   check('an upright phone fits in the window', await fits(true), await size());
   await viewer.picture('upright');
+  // Safari sends an upright picture when the phone is on its side.
+  const turned = () => viewer.run(`(() => {
+    const video = document.getElementById('video');
+    const box = video.getBoundingClientRect();
+    return box.left >= -1 && box.top >= -1 && box.right <= innerWidth + 1 && box.bottom <= innerHeight + 1
+      && Math.abs(innerWidth / innerHeight / (video.videoHeight / video.videoWidth) - 1) < 0.03;
+  })()`);
+  await viewer.run(`document.getElementById('rotate').click()`);
+  await until('the turned picture', turned).catch(() => {});
+  check('the picture can be turned by hand', await turned(), await size());
+  await sleep(500);
+  await viewer.picture('turned');
+  await viewer.run(`for (let i = 0; i < 3; i += 1) document.getElementById('rotate').click()`);
+  await until('the upright picture', () => fits(true)).catch(() => {});
+  check('four turns leave it as it was', await fits(true), await size());
   await sender.run(`canvas.width = 2622; canvas.height = 1206; 0`);
   await until('the rotation', () => fits(false)).catch(() => {});
   check('turning the phone turns the window', await fits(false), await size());

@@ -41,6 +41,7 @@ No deberías ver este aviso: el QR abre `asoma.kante.cc`. Solo aparece cuando la
 ## Limitaciones
 
 - **Sin sonido.** Safari solo comparte la imagen.
+- **Giro a mano.** Safari no avisa cuando giras el dispositivo y la imagen puede salir tumbada. Pulsa **Girar** o la tecla R.
 - **Sin conexión por cable.** El programa detecta el dispositivo por USB, pero todavía no recibe su imagen.
 - **Apps protegidas.** Algunas apps de vídeo pueden ocultar su contenido al compartir la pantalla.
 
@@ -95,7 +96,7 @@ El programa queda en `target/release/asoma.exe`. El diseño está en [docs/ARCHI
 | Función | Estado |
 |---|---|
 | Compartir desde un iPhone y un iPad por Wi-Fi | Probado con dispositivos reales |
-| Página `asoma.kante.cc` | Probada con Chrome; falta Safari |
+| Página `asoma.kante.cc` | Probada con un iPhone real |
 | Giro de la pantalla y aviso de conexión perdida | Probados con Chrome; falta un dispositivo real |
 | Instalador | Creado, sin probar |
 | Windows 11 | Sin probar |
