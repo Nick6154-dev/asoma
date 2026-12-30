@@ -1,0 +1,38 @@
+# Dependency policy, checked with `cargo deny check`.
+
+[graph]
+targets = ["x86_64-pc-windows-msvc"]
+all-features = true
+
+[advisories]
+yanked = "deny"
+
+[licenses]
+# Only licences that can be combined into a GPL-3.0 executable.
+allow = [
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "GPL-3.0-only",
+    "ISC",
+    "MIT",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Zlib",
+]
+unused-allowed-license = "allow"
+
+[bans]
+# Two copies of a crate cost size and memory. Review before allowing one.
+multiple-versions = "deny"
+wildcards = "deny"
+allow-wildcard-paths = true
+# The rule still covers every crate that is not brought by Tauri.
+skip-tree = [
+    { crate = "tauri@2", reason = "only the window uses it, and its versions are chosen by its authors" },
+    { crate = "tauri-build@2", reason = "compile-time only" },
+    { crate = "tauri-plugin-single-instance@2", reason = "same as tauri" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

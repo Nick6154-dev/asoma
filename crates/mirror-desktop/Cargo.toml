@@ -1,0 +1,31 @@
+[package]
+name = "mirror-desktop"
+description = "Shows the screen of an iPad or iPhone on Windows"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "asoma"
+path = "src/main.rs"
+
+[dependencies]
+mirror-config.workspace = true
+mirror-log.workspace = true
+mirror-net.workspace = true
+mirror-platform.workspace = true
+mirror-web.workspace = true
+qrcode.workspace = true
+serde.workspace = true
+tauri.workspace = true
+tauri-plugin-single-instance.workspace = true
+tokio = { workspace = true, features = ["rt", "sync"] }
+tracing.workspace = true
+
+[build-dependencies]
+tauri-build.workspace = true
+
+[lints]
+workspace = true

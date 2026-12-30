@@ -1,0 +1,272 @@
+'use strict';
+
+const { invoke } = window.__TAURI__.core;
+const { listen } = window.__TAURI__.event;
+
+const STATUS_INTERVAL_MS = 3000;
+const WATCH_INTERVAL_MS = 1000;
+const QUIET_AFTER_MS = 2500;
+const GATHERING_LIMIT_MS = 3000;
+/** Smaller changes of shape come from the encoder, not from a rotation. */
+const SAME_SHAPE = 0.05;
+const FIT_CHECK_MS = 400;
+/** A device that is there answers every 2 or 3 seconds, even if nothing moves. */
+const WAITING_AFTER_MS = 4000;
+const LOST_AFTER_MS = 10000;
+/** Time for the picture to appear after the device asks to share. */
+const CONNECTION_LIMIT_MS = 20000;
+
+const element = (id) => document.getElementById(id);
+const video = element('video');
+let language = localStorage.getItem('language') ?? (navigator.languages.some((tag) => tag.startsWith('es')) ? 'es' : 'en');
+let status = null;
+let notice = null;
+let session = null;
+let fullscreen = false;
+let quietTimer = 0;
+let shape = 0;
+let relay = null;
+let relayQr = null;
+
+/* Idle window */
+
+function render() {
+  const text = TEXT[language];
+  document.documentElement.lang = language;
+  for (const node of document.querySelectorAll('[data-text]')) node.textContent = text[node.dataset.text];
+  element('fullscreen').lastElementChild.textContent = fullscreen ? text.windowed : text.fullscreen;
+  for (const id of ['fullscreen', 'stop']) element(id).title = element(id).textContent.trim();
+  element('notice').hidden = !notice;
+  element('notice').textContent = notice ? text[notice] : '';
+  if (!status) return;
+
+  const { link, code, cable } = status;
+  const qr = link && (relayQr ?? link.qr);
+  element('qr').toggleAttribute('hidden', !qr);
+  element('no-network').hidden = Boolean(qr);
+  // Only the page of this PC has a warning, and an address short enough to type.
+  element('trust').hidden = Boolean(relayQr);
+  element('manual').hidden = !link || Boolean(relayQr);
+  if (qr) {
+    element('qr').setAttribute('viewBox', `0 0 ${qr.size} ${qr.size}`);
+    element('qr').setAttribute('aria-label', text.qr);
+    element('qr').firstElementChild.setAttribute('d', qr.path);
+    element('address').textContent = link.address;
+    element('code').textContent = code;
+  }
+  element('cable').textContent = cable.length ? text.cable(cable[0].name) : text.noCable;
+}
+
+async function refresh() {
+  if (document.hidden || session) return;
+  const latest = await invoke('status');
+  if (JSON.stringify(latest) === JSON.stringify(status)) return;
+  status = latest;
+  if (status.page && !relay) relay = new Relay(status.page, updateRelayQr, receive);
+  render();
+}
+
+async function updateRelayQr() {
+  const { url } = relay ?? {};
+  const qr = url ? await invoke('qr', { text: url }) : null;
+  if ((relay?.url ?? null) !== (url ?? null)) return;
+  relayQr = qr;
+  render();
+}
+
+function setState(state) {
+  if (document.body.dataset.state === state) return;
+  const change = () => { document.body.dataset.state = state; };
+  if (document.startViewTransition) document.startViewTransition(change);
+  else change();
+}
+
+/* Live picture */
+
+async function receiveFromPage() {
+  const sdp = await invoke('take_offer');
+  if (!sdp) return;
+  const accepted = await receive(sdp, (answer) => invoke('answer', { sdp: answer }));
+  if (!accepted) await invoke('refuse');
+}
+
+/** Resolves to `false` if the device cannot be answered. */
+async function receive(sdp, answer) {
+  end(null);
+
+  const peer = new RTCPeerConnection();
+  const mine = { peer, control: null, watchTimer: 0, last: null, signs: -1, seen: performance.now(), live: false };
+  session = mine;
+  mine.watchTimer = setInterval(() => watch(mine), WATCH_INTERVAL_MS);
+  setState('connecting');
+  const endMine = (reason) => { if (session === mine) end(reason); };
+
+  peer.addEventListener('track', ({ track, receiver }) => {
+    // Show each frame as soon as it arrives instead of smoothing.
+    receiver.jitterBufferTarget = 0;
+    video.srcObject = new MediaStream([track]);
+  });
+  peer.addEventListener('datachannel', ({ channel }) => {
+    mine.control = channel;
+    channel.addEventListener('message', ({ data }) => { if (data === 'bye') endMine('ended'); });
+  });
+  peer.addEventListener('connectionstatechange', () => {
+    if (peer.connectionState === 'failed') endMine('lost');
+    if (peer.connectionState === 'closed') endMine('ended');
+  });
+
+  try {
+    await peer.setRemoteDescription({ type: 'offer', sdp });
+    await peer.setLocalDescription();
+    await gathered(peer);
+    if (session !== mine) return false;
+    await answer(revealAddress(peer.localDescription.sdp));
+    return true;
+  } catch (error) {
+    console.error(error);
+    endMine('failed');
+    return false;
+  }
+}
+
+/**
+ * WebView2 writes a random `.local` name instead of the address of this PC,
+ * and many Wi-Fi networks cannot resolve it.
+ */
+function revealAddress(sdp) {
+  const own = status?.link?.address.split(':')[0];
+  return own ? sdp.replace(/^(a=candidate:(?:\S+ ){4})\S+\.local /gm, `$1${own} `) : sdp;
+}
+
+/** The answer is sent once, so it has to include every address. */
+function gathered(peer) {
+  if (peer.iceGatheringState === 'complete') return Promise.resolve();
+  return new Promise((resolve) => {
+    setTimeout(resolve, GATHERING_LIMIT_MS);
+    peer.addEventListener('icegatheringstatechange', () => {
+      if (peer.iceGatheringState === 'complete') resolve();
+    });
+  });
+}
+
+function end(reason) {
+  notice = reason;
+  if (session) {
+    const { peer, control, watchTimer } = session;
+    session = null;
+    clearInterval(watchTimer);
+    document.body.classList.remove('waiting');
+    if (control?.readyState === 'open') control.send('bye');
+    // Closing at once would drop the message.
+    setTimeout(() => peer.close(), 200);
+    video.srcObject = null;
+    if (fullscreen) setFullscreen(false);
+    setState('idle');
+    if (shape) invoke('fit_window', { picture: null });
+    shape = 0;
+    refresh();
+  }
+  render();
+}
+
+/**
+ * Notices when the device disappears. Closing Safari sends no goodbye, and the
+ * browser itself takes up to half a minute to give up.
+ */
+async function watch(mine) {
+  const reports = [...(await mine.peer.getStats()).values()];
+  if (session !== mine) return;
+  const now = performance.now();
+  // Counts data and also the answers to connection checks, so a still picture
+  // is not taken for a lost device.
+  const signs = reports
+    .filter(({ type }) => type === 'candidate-pair')
+    .reduce((sum, pair) => sum + pair.bytesReceived + pair.responsesReceived + pair.requestsReceived, 0);
+  if (signs !== mine.signs) Object.assign(mine, { signs, seen: now });
+
+  const silence = now - mine.seen;
+  document.body.classList.toggle('waiting', mine.live && silence > WAITING_AFTER_MS);
+  if (!mine.live) {
+    if (silence > CONNECTION_LIMIT_MS) end('failed');
+  } else if (silence > LOST_AFTER_MS) {
+    end('lost');
+  }
+  const picture = reports.find(({ type, kind }) => type === 'inbound-rtp' && kind === 'video');
+  if (picture) showStats(mine, picture);
+}
+
+function showStats(mine, now) {
+  const seconds = mine.last ? (now.timestamp - mine.last.timestamp) / 1000 : 0;
+  const megabits = seconds ? ((now.bytesReceived - mine.last.bytesReceived) * 8) / seconds / 1e6 : 0;
+  mine.last = now;
+  if (!now.frameWidth || document.body.classList.contains('quiet')) return;
+  element('stats').textContent = `${now.frameWidth} × ${now.frameHeight}, ${now.framesPerSecond ?? 0} fps, ${megabits.toFixed(1)} Mb/s`;
+}
+
+async function setFullscreen(enabled) {
+  await invoke('set_fullscreen', { enabled });
+  fullscreen = enabled;
+  render();
+}
+
+/** Gives the window the shape of the device, also after a rotation. */
+async function fitWindow() {
+  const { videoWidth: width, videoHeight: height } = video;
+  if (!session || !width || !height) return;
+  const latest = width / height;
+  if (isClose(latest, shape)) return;
+  shape = latest;
+  // Windows applies the size later and, rarely, not at all: check it once.
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    await invoke('fit_window', { picture: [width, height] });
+    await new Promise((done) => setTimeout(done, FIT_CHECK_MS));
+    if (shape !== latest || isClose(innerWidth / innerHeight, latest)) return;
+  }
+}
+
+const isClose = (one, other) => Math.abs(one / other - 1) < SAME_SHAPE;
+
+function wake() {
+  document.body.classList.remove('quiet');
+  clearTimeout(quietTimer);
+  quietTimer = setTimeout(() => document.body.classList.add('quiet'), QUIET_AFTER_MS);
+}
+
+/* Start */
+
+video.addEventListener('playing', () => {
+  if (!session) return;
+  session.live = true;
+  fitWindow();
+  setState('live');
+  wake();
+});
+video.addEventListener('resize', fitWindow);
+video.addEventListener('dblclick', () => setFullscreen(!fullscreen));
+element('fullscreen').addEventListener('click', () => setFullscreen(!fullscreen));
+element('stop').addEventListener('click', () => end(null));
+element('renew').addEventListener('click', async () => {
+  relay?.renew();
+  await invoke('renew_code');
+  refresh();
+});
+element('language').addEventListener('click', () => {
+  language = language === 'es' ? 'en' : 'es';
+  localStorage.setItem('language', language);
+  render();
+});
+addEventListener('pointermove', wake);
+addEventListener('keydown', ({ key }) => {
+  wake();
+  if (!session) return;
+  if (key === 'F11') setFullscreen(!fullscreen);
+  if (key === 'Escape' && fullscreen) setFullscreen(false);
+});
+addEventListener('contextmenu', (event) => event.preventDefault());
+document.addEventListener('visibilitychange', refresh);
+
+render();
+refresh();
+setInterval(refresh, STATUS_INTERVAL_MS);
+// Listen first: an offer that arrives in between is found by the second call.
+listen('offer', receiveFromPage).then(receiveFromPage);

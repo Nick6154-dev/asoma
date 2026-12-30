@@ -1,0 +1,281 @@
+// Shares a screen with the real window, using Chrome or Edge as the iPad.
+//
+//   node tools/check_sharing.mjs target/release/asoma.exe [folder]
+//
+// To check the public page, start it with `npx wrangler dev` in `relay` and add
+// `--page http://localhost:8787`.
+//
+// Needs Node 22 or later and nothing else. Screenshots go to the folder, if
+// one is given. Safari is NOT tested: only a real iPad can do that. The shared
+// picture is drawn by this script, so the real screen is never captured.
+
+import { execFileSync, spawn } from 'node:child_process';
+import { copyFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+const APP_PORT = 9333;
+const SENDER_PORT = 9334;
+const BROWSERS = [
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+];
+
+const words = process.argv.slice(2);
+const flag = words.indexOf('--page');
+const [, page] = flag < 0 ? [] : words.splice(flag, 2);
+const [exe, pictures] = words;
+if (!exe) throw new Error('usage: check_sharing.mjs <asoma.exe> [folder]');
+
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+let failures = 0;
+function check(name, passed, detail = '') {
+  if (!passed) failures += 1;
+  console.log(`${passed ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`);
+}
+
+async function until(what, probe, limit = 15000) {
+  const deadline = Date.now() + limit;
+  while (Date.now() < deadline) {
+    try {
+      const value = await probe();
+      if (value) return value;
+    } catch { /* Not ready yet. */ }
+    await sleep(200);
+  }
+  throw new Error(`timed out: ${what}`);
+}
+
+/** Minimal client of the browser's debugging protocol. */
+class Tab {
+  static async open(port, matches) {
+    const target = await until(`a page on port ${port}`, async () => {
+      const targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
+      return targets.find((item) => item.type === 'page' && matches(item.url));
+    });
+    const tab = new Tab();
+    tab.waiting = new Map();
+    tab.next = 1;
+    tab.socket = new WebSocket(target.webSocketDebuggerUrl);
+    await new Promise((done, failed) => {
+      tab.socket.onopen = done;
+      tab.socket.onerror = failed;
+    });
+    tab.socket.onmessage = ({ data }) => {
+      const message = JSON.parse(data);
+      tab.waiting.get(message.id)?.(message);
+      tab.waiting.delete(message.id);
+    };
+    return tab;
+  }
+
+  send(method, params = {}) {
+    const id = this.next++;
+    this.socket.send(JSON.stringify({ id, method, params }));
+    return new Promise((done) => this.waiting.set(id, done));
+  }
+
+  async run(expression) {
+    const { result } = await this.send('Runtime.evaluate', {
+      expression, awaitPromise: true, returnByValue: true, userGesture: true,
+    });
+    if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? 'script failed');
+    return result.result.value;
+  }
+
+  async picture(name) {
+    if (!pictures) return;
+    const { result } = await this.send('Page.captureScreenshot', { format: 'png' });
+    writeFileSync(join(pictures, `${name}.png`), Buffer.from(result.data, 'base64'));
+  }
+}
+
+/** Private memory, in MB, of a process and of everything it started. */
+function memory(pid) {
+  const script = `
+    $all = Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,PrivatePageCount
+    $ids = @(${pid}); do { $n = $ids.Count
+      $ids = @($ids + ($all | Where-Object { $ids -contains $_.ParentProcessId }).ProcessId | Where-Object { $_ } | Select-Object -Unique)
+    } while ($ids.Count -gt $n)
+    $own = ($all | Where-Object ProcessId -eq ${pid}).PrivatePageCount
+    $sum = ($all | Where-Object { $ids -contains $_.ProcessId } | Measure-Object PrivatePageCount -Sum).Sum
+    "$own $sum $($ids.Count)"`;
+  const [own, sum, count] = execFileSync('powershell', ['-NoProfile', '-Command', script], { encoding: 'utf8' })
+    .trim().split(' ').map(Number);
+  return `program ${(own / 2 ** 20).toFixed(1)} MB, with WebView2 ${(sum / 2 ** 20).toFixed(0)} MB in ${count} processes`;
+}
+
+function kill({ pid }) {
+  // Fails if a child ends first, which is just as good.
+  try { execFileSync('taskkill', ['/pid', String(pid), '/t', '/f'], { stdio: 'ignore' }); } catch { /* Gone. */ }
+}
+
+const folder = mkdtempSync(join(tmpdir(), 'asoma-sharing-'));
+const program = join(folder, 'asoma.exe');
+copyFileSync(resolve(exe), program);
+// Portable mode: the settings of the user are not touched.
+writeFileSync(join(folder, 'config.toml'), `[log]\nlevel = "debug"\n${page ? `[web]\npage = "${page}"\n` : ''}`);
+
+const started = [];
+try {
+  const app = spawn(program, [], {
+    env: {
+      ...process.env,
+      WEBVIEW2_USER_DATA_FOLDER: join(folder, 'webview'),
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${APP_PORT}`,
+    },
+  });
+  started.push(app);
+  const viewer = await Tab.open(APP_PORT, (url) => url.includes('tauri.localhost'));
+  const status = await until('the code', () => viewer.run(`window.__TAURI__.core.invoke('status')`));
+  check('the window shows a QR code', await viewer.run(`document.querySelector('#qr path').getAttribute('d').length > 500`));
+  await sleep(1500);
+  console.log(`      idle window: ${memory(app.pid)}`);
+  await viewer.run(`document.getElementById('language').click()`);
+  check('the language changes', (await viewer.run(`document.querySelector('h1').textContent`)) !== '' && (await viewer.run(`document.documentElement.lang`)) !== 'unknown');
+  await viewer.run(`document.getElementById('language').click()`);
+
+  const { address } = status.link;
+  const url = page
+    ? await until('the public page', () => viewer.run('relayQr && relay.url'))
+    : `https://${address}/#${status.code}`;
+  check('the warning is explained only when it appears', (await viewer.run(`document.getElementById('trust').hidden`)) === Boolean(page));
+  await viewer.picture(page ? 'idle-public' : 'idle');
+  const location = await new Promise((done, failed) => {
+    http.get(`http://${address}/`, (response) => done(response.headers.location)).on('error', failed);
+  });
+  check('plain HTTP leads to HTTPS', location === `https://${address}/`, location);
+
+  const browser = BROWSERS.find(existsSync);
+  started.push(spawn(browser, [
+    '--headless=new', `--remote-debugging-port=${SENDER_PORT}`, `--user-data-dir=${join(folder, 'sender')}`,
+    '--ignore-certificate-errors', '--no-first-run', '--window-size=1180,820',
+    url,
+  ], { stdio: 'ignore' }));
+  const sender = await Tab.open(SENDER_PORT, (open) => open === url);
+  const state = () => sender.run(`document.body.dataset.state`);
+  const tap = () => sender.run(`document.getElementById('action').click()`);
+  await until('the page', async () => (await state()) === 'ready');
+  await sender.picture('ipad');
+  if (!page) check('a wrong code is refused', (await sender.run(
+    `fetch('/offer', { method: 'POST', headers: { 'x-code': 'WRONG2' }, body: 'v=0' }).then((r) => r.status)`)) === 403);
+  if (page) {
+    // Someone who knows the room, but not the key.
+    await sender.run(`(async () => {
+      const socket = new WebSocket(new URL('/room/' + link[1] + '/device', location.href.replace('http', 'ws')));
+      await new Promise((done) => { socket.onopen = done; });
+      socket.send(await Secret.seal(Secret.create().key, 'offer', 'v=0'));
+      await new Promise((done) => setTimeout(done, 500));
+      socket.close();
+    })()`);
+    check('a message with another key is ignored', await viewer.run(`document.body.dataset.state === 'idle'`));
+  }
+  if (!page) check('a large offer is refused', (await sender.run(
+    `fetch('/offer', { method: 'POST', headers: { 'x-code': '${status.code}' }, body: 'v=0' + 'x'.repeat(70000) }).then((r) => r.status)`)) === 413);
+
+  // Replaces the capture with a drawing the size of an iPhone screen.
+  await sender.run(`navigator.mediaDevices.getDisplayMedia = async () => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 1206, height: 2622 });
+    window.canvas = canvas;
+    const pen = canvas.getContext('2d');
+    const draw = (time) => {
+      pen.fillStyle = '#cfdde8';
+      pen.fillRect(0, 0, canvas.width, canvas.height);
+      pen.strokeStyle = '#e5344b';
+      pen.lineWidth = 40;
+      pen.strokeRect(20, 20, canvas.width - 40, canvas.height - 40);
+      pen.fillStyle = '#0067ff';
+      pen.fillRect((canvas.width - 400) * (0.5 + 0.4 * Math.sin(time / 500)), 400, 400, 400);
+      requestAnimationFrame(draw);
+    };
+    draw(0);
+    return canvas.captureStream(60);
+  }; 0`);
+  const live = () => viewer.run(`document.body.dataset.state === 'live' && document.getElementById('video').videoWidth > 0`);
+  const frames = () => viewer.run(`document.getElementById('video').getVideoPlaybackQuality().totalVideoFrames`);
+
+  await tap();
+  await until('the picture', live);
+  check('the picture arrives', (await state()) === 'sharing');
+  const before = await frames();
+  await sleep(5000);
+  const shown = (await frames()) - before;
+  check('the picture keeps moving', shown > 25, `${shown} frames in 5 s`);
+  // The whole picture is visible and the window has its shape.
+  const fits = (portrait) => viewer.run(`(() => {
+    const video = document.getElementById('video');
+    const box = video.getBoundingClientRect();
+    const picture = video.videoWidth / video.videoHeight;
+    return box.left >= 0 && box.top >= 0 && box.right <= innerWidth + 1 && box.bottom <= innerHeight + 1
+      && (picture < 1) === ${portrait} && Math.abs(innerWidth / innerHeight / picture - 1) < 0.03;
+  })()`);
+  const size = () => viewer.run(`innerWidth + 'x' + innerHeight + ' for ' + document.getElementById('video').videoWidth + 'x' + document.getElementById('video').videoHeight`);
+  check('an upright phone fits in the window', await fits(true), await size());
+  await viewer.picture('upright');
+  await sender.run(`canvas.width = 2622; canvas.height = 1206; 0`);
+  await until('the rotation', () => fits(false)).catch(() => {});
+  check('turning the phone turns the window', await fits(false), await size());
+  await sleep(500);
+  const report = await viewer.run(`session.peer.getStats().then((all) => {
+    const stats = [...all.values()];
+    const video = stats.find((s) => s.type === 'inbound-rtp');
+    const pair = stats.find((s) => s.type === 'candidate-pair' && s.nominated);
+    return [all.get(video.codecId).mimeType, video.decoderImplementation, video.frameWidth + 'x' + video.frameHeight,
+      'delay ' + (1000 * video.jitterBufferDelay / video.jitterBufferEmittedCount).toFixed(0) + ' ms in buffer',
+      pair.currentRoundTripTime * 1000 + ' ms round trip'].join(', ');
+  })`);
+  console.log(`      ${report}`);
+  console.log(`      live window: ${memory(app.pid)}`);
+  await viewer.picture('live');
+
+  await tap();
+  await until('the end of the picture', () => viewer.run(`document.body.dataset.state === 'idle'`));
+  check('stopping on the iPad closes the picture', (await state()) === 'stopped');
+  check('the window recovers its size', await until('the first size', () => viewer.run('innerWidth === 1040 && innerHeight === 660')).catch(() => false));
+
+  await tap();
+  await until('the picture again', live);
+  await viewer.run(`document.getElementById('stop').click()`);
+  await until('the iPad to notice', async () => (await state()) === 'stopped');
+  check('stopping on the PC reaches the iPad', true);
+
+  await viewer.run(`document.getElementById('renew').click()`);
+  await tap();
+  await until('the old code to be refused', async () => (await state()) === (page ? 'busy' : 'code'), 25000);
+  check('an old code stops working', true);
+
+  // The device scans the new code.
+  await sender.run(`location.hash = ${JSON.stringify(await viewer.run(page ? "new URL(relay.url).hash" : "'#' + document.getElementById('code').textContent"))}; 0`);
+  await until('the new code', async () => (await state()) === 'ready');
+  // Closing Safari gives no notice. Here, the whole browser is killed.
+  await tap();
+  await until('the picture once more', live);
+  await sleep(1000);
+  const killed = Date.now();
+  kill(started.pop());
+  await until('the first warning', () => viewer.run(`document.body.classList.contains('waiting')`));
+  const warned = Date.now();
+  await viewer.picture('waiting');
+  await until('the end', () => viewer.run(`document.body.dataset.state === 'idle' && notice === 'lost'`));
+  check('losing the device is noticed', true, `warning after ${((warned - killed) / 1000).toFixed(1)} s, end after ${((Date.now() - killed) / 1000).toFixed(1)} s`);
+  await sleep(700);
+  await viewer.picture('lost');
+
+  viewer.send('Page.close');
+  await sleep(4000);
+  check('closing the window leaves the program in the tray', app.exitCode === null);
+  console.log(`      in the tray: ${memory(app.pid)}`);
+} catch (error) {
+  check('completed', false, error.message);
+} finally {
+  // Only the processes started above, with their children.
+  started.forEach(kill);
+  if (failures && existsSync(join(folder, 'asoma.log'))) {
+    console.log((await import('node:fs')).readFileSync(join(folder, 'asoma.log'), 'utf8').slice(-3000));
+  }
+  await sleep(1000);
+  rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+}
+console.log(failures ? `${failures} failed` : 'all passed');
+process.exit(failures ? 1 : 0);

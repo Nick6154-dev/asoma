@@ -1,0 +1,60 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "GPL-3.0-only"
+publish = false
+
+[workspace.dependencies]
+mirror-config = { path = "crates/mirror-config" }
+mirror-log = { path = "crates/mirror-log" }
+mirror-net = { path = "crates/mirror-net" }
+mirror-platform = { path = "crates/mirror-platform" }
+mirror-web = { path = "crates/mirror-web" }
+
+getrandom = "0.4.4"
+http-body-util = "0.1.5"
+hyper = { version = "1.13", default-features = false }
+hyper-util = { version = "0.1.23", default-features = false }
+qrcode = { version = "0.15", default-features = false }
+# `ring` needs no extra build tools on Windows, unlike the default provider.
+rcgen = { version = "0.14.12", default-features = false, features = ["ring"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
+# Same major version as Tokio's dependencies, so it is compiled only once.
+windows-sys = "0.61.2"
+
+serde = { version = "1.0.230", features = ["derive"] }
+socket2 = { version = "0.6.7", features = ["all"] }
+# Without `compression`: the interface is a few kilobytes.
+tauri = { version = "2.11.6", default-features = false, features = ["common-controls-v6", "custom-protocol", "tray-icon", "wry"] }
+tauri-build = { version = "2.6.3", default-features = false }
+tauri-plugin-single-instance = { version = "2.4.5", default-features = false }
+thiserror = "2.0.27"
+tokio = { version = "1.55", default-features = false }
+toml = { version = "1.2", default-features = false, features = ["std", "serde", "parse", "display"] }
+tracing = { version = "0.1.45", default-features = false, features = ["std"] }
+# No `env-filter`: it links the regex engine only to choose a log level.
+tracing-subscriber = { version = "0.3.24", default-features = false, features = ["std", "fmt"] }
+tempfile = "3"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+todo = "warn"
+dbg_macro = "warn"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+# `panic` stays at "unwind": a failure in one connection must not stop the program.

@@ -1,0 +1,36 @@
+name: Error / Bug
+description: Algo no funciona / Something does not work
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: Qué ocurre / What happens
+      description: Pasos para repetirlo y qué esperabas. / Steps to repeat it and what you expected.
+    validations: { required: true }
+  - type: input
+    id: device
+    attributes:
+      label: Dispositivo y versión / Device and version
+      placeholder: iPhone 17, iOS 27.0.1
+    validations: { required: true }
+  - type: input
+    id: windows
+    attributes:
+      label: Windows
+      placeholder: Windows 11 25H2
+    validations: { required: true }
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Conexión / Connection
+      options:
+        - Página pública / Public page
+        - Página del PC, con aviso de Safari / Page on the PC, with the Safari warning
+        - No lo sé / I do not know
+  - type: textarea
+    id: log
+    attributes:
+      label: Registro / Log
+      description: "%APPDATA%\\Asoma\\asoma.log. Borra las direcciones IP si quieres. / Remove IP addresses if you want."
+      render: text
