@@ -115,7 +115,7 @@ const folder = mkdtempSync(join(tmpdir(), 'asoma-sharing-'));
 const program = join(folder, 'asoma.exe');
 copyFileSync(resolve(exe), program);
 // Portable mode: the settings of the user are not touched.
-writeFileSync(join(folder, 'config.toml'), `[log]\nlevel = "debug"\n${page ? `[web]\npage = "${page}"\n` : ''}`);
+writeFileSync(join(folder, 'config.toml'), `[log]\nlevel = "debug"\n[web]\npage = "${page ?? ''}"\n`);
 
 const started = [];
 try {
@@ -142,6 +142,10 @@ try {
     : `https://${address}/#${status.code}`;
   check('the warning is explained only when it appears', (await viewer.run(`document.getElementById('trust').hidden`)) === Boolean(page));
   await viewer.picture(page ? 'idle-public' : 'idle');
+  await viewer.run(`document.getElementById('open-help').click()`);
+  check('the help opens', await viewer.run(`document.getElementById('help').offsetHeight > 0 && !document.getElementById('glass').offsetHeight`));
+  await viewer.picture('help');
+  await viewer.run(`document.getElementById('close-help').click()`);
   const location = await new Promise((done, failed) => {
     http.get(`http://${address}/`, (response) => done(response.headers.location)).on('error', failed);
   });
@@ -150,14 +154,14 @@ try {
   const browser = BROWSERS.find(existsSync);
   started.push(spawn(browser, [
     '--headless=new', `--remote-debugging-port=${SENDER_PORT}`, `--user-data-dir=${join(folder, 'sender')}`,
-    '--ignore-certificate-errors', '--no-first-run', '--window-size=1180,820',
+    '--ignore-certificate-errors', '--no-first-run', '--window-size=430,932',
     url,
   ], { stdio: 'ignore' }));
   const sender = await Tab.open(SENDER_PORT, (open) => open === url);
   const state = () => sender.run(`document.body.dataset.state`);
   const tap = () => sender.run(`document.getElementById('action').click()`);
   await until('the page', async () => (await state()) === 'ready');
-  await sender.picture('ipad');
+  await sender.picture('device-ready');
   if (!page) check('a wrong code is refused', (await sender.run(
     `fetch('/offer', { method: 'POST', headers: { 'x-code': 'WRONG2' }, body: 'v=0' }).then((r) => r.status)`)) === 403);
   if (page) {
@@ -201,6 +205,7 @@ try {
   const before = await frames();
   await sleep(5000);
   const shown = (await frames()) - before;
+  await sender.picture('device-sharing');
   check('the picture keeps moving', shown > 25, `${shown} frames in 5 s`);
   // The whole picture is visible and the window has its shape.
   const fits = (portrait) => viewer.run(`(() => {

@@ -8,8 +8,9 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y l
 
 - Ver en Windows la pantalla de un iPhone o iPad desde Safari, sin instalar nada en el dispositivo.
 - Código QR, y dirección con código para escribirla a mano.
-- Página pública opcional en Cloudflare, sin aviso de certificado y con la negociación cifrada.
+- Página pública `asoma.kante.cc`, sin aviso de certificado y con la negociación cifrada. Se puede sustituir por otra o desactivar.
 - La ventana toma la forma del dispositivo y sigue sus giros. Pantalla completa.
 - Aviso cuando se pierde la conexión.
 - Bandeja del sistema: al cerrar la ventana se libera casi toda la memoria.
+- Ayuda dentro del programa para los problemas más comunes.
 - Interfaz en español e inglés, clara y oscura.

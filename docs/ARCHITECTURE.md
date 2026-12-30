@@ -51,6 +51,7 @@ Un código de seis caracteres impide que otro dispositivo de la red envíe su pa
 - El PC crea una sala y una clave de 256 bits, y las pone en el QR detrás de `#`.
 - Los mensajes van con AES-GCM. Incluyen la huella de la conexión de vídeo, así que no se puede suplantar al PC sin ver el QR.
 - Quien administra la página ve las direcciones IP públicas y la hora de cada conexión.
+- Quien controla la página podría cambiar su código. Por eso su dirección se puede cambiar en los ajustes, y con `page = ""` no se usa ninguna.
 - Si la página no responde, el programa vuelve al modo local.
 
 ### 5. Detectar que el dispositivo desaparece

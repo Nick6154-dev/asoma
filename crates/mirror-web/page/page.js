@@ -20,6 +20,7 @@ const text = TEXT[language];
 const element = (id) => document.getElementById(id);
 let current = null;
 let link = null;
+let clock = 0;
 
 function show(state) {
   const [title, detail, action] = text[state];
@@ -30,6 +31,21 @@ function show(state) {
   element('action').disabled = state === 'connecting';
   if (state === 'code') askForCode();
   document.body.dataset.state = state;
+  clearInterval(clock);
+  if (state === 'sharing') startClock();
+}
+
+/** Shows for how long the screen has been on the PC. */
+function startClock() {
+  const start = Date.now();
+  const tick = () => {
+    const seconds = Math.floor((Date.now() - start) / 1000);
+    const parts = [Math.floor(seconds / 60) % 60, seconds % 60].map((part) => String(part).padStart(2, '0'));
+    if (seconds >= 3600) parts.unshift(Math.floor(seconds / 3600));
+    element('time').textContent = parts.join(':');
+  };
+  tick();
+  clock = setInterval(tick, 1000);
 }
 
 function askForCode() {
@@ -165,6 +181,8 @@ element('form').addEventListener('submit', (event) => {
 addEventListener('pagehide', () => stop('stopped'));
 
 function start() {
+  // Browsers only capture the screen from secure pages.
+  if (!isSecureContext) return location.replace(location.href.replace('http:', 'https:'));
   // The part after `#` is the secret of the QR code. Browsers never send it.
   link = Secret.LINK.exec(location.hash);
   // A PC serves this page from its address; the public page has a name.

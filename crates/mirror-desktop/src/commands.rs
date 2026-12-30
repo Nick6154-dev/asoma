@@ -17,8 +17,8 @@ pub struct Status {
     code: String,
     /// `None` without a network.
     link: Option<Link>,
-    /// Public page that avoids the certificate warning, if there is one.
-    page: Option<String>,
+    /// Public page that avoids the certificate warning, or an empty text.
+    page: String,
     /// Devices connected by cable.
     cable: Vec<CableDevice>,
 }

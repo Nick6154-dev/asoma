@@ -1,15 +1,18 @@
+@font-face {
+  font-family: "Albert Sans";
+  src: url("albert-sans.woff2") format("woff2");
+  font-weight: 100 900;
+}
+
 :root {
-  --fog: #cfdde8;
-  --beam: #bdd0df;
-  --ice: #edf4f9;
-  --ink: #0c2340;
-  --muted: #3f566e;
-  --live: #0067ff;
-  --bezel: 14px;
-  --frame: #0c2340;
+  --mint: #d8eedf;
+  --ink: #0f3d2e;
+  --muted: #3c6354;
+  --raised: #ffffff;
+  --case: #0a2a20;
 }
 @media (prefers-color-scheme: dark) {
-  :root { --fog: #0f2a47; --beam: #163a5e; --ink: #edf4f9; --muted: #b4c7d7; --live: #7db3ff; --frame: #061528; }
+  :root { --mint: #0c2b21; --ink: #e3f5ea; --muted: #a9cbb9; --raised: #1a4736; --case: #2c6b52; }
 }
 
 * { box-sizing: border-box; }
@@ -19,134 +22,127 @@ body {
   margin: 0;
   height: 100vh;
   overflow: hidden;
-  display: grid;
-  grid-template: 1fr auto / minmax(0, 1.15fr) minmax(0, 1fr);
-  column-gap: 3rem;
-  padding: 2.5rem 2.5rem 1.25rem;
-  /* The slanted light of the icon. */
-  background: linear-gradient(118deg, var(--fog) 0 46%, var(--beam) 46%);
+  background: var(--mint);
   color: var(--ink);
-  font: 400 1rem/1.45 Bahnschrift, "Segoe UI", sans-serif;
+  font: 400 1.0625rem/1.45 "Albert Sans", "Segoe UI", sans-serif;
   user-select: none;
 }
+h1 { margin: 0; font-size: clamp(2.2rem, 5.2vw, 3.4rem); font-weight: 700; line-height: 1.02; letter-spacing: -.025em; text-wrap: balance; }
+h2 { margin: 0 0 .35rem; font-size: 1.1875rem; font-weight: 700; line-height: 1.25; }
+p { margin: 0; color: var(--muted); text-wrap: pretty; }
 
-/* The iPad: it holds the code first and the picture later. */
+#intro { position: absolute; left: 3.5rem; top: 3.5rem; width: calc(50vw - 7rem); max-width: 30rem; }
+#lead { margin-top: 1.25rem; font-size: 1.25rem; }
+.note { margin-top: 1.25rem; }
+
+/* The device looks over the edge of the window, and holds the code. */
 #glass {
   view-transition-name: glass;
-  align-self: center;
+  position: absolute;
+  left: 50vw;
+  right: 3.5rem;
+  top: 11vh;
+  height: 100vh;
+  max-width: 34rem;
+  margin: 0 auto;
   display: grid;
   /* A fixed row: an automatic one would grow to the size of the video. */
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-  place-items: center;
-  width: 100%;
-  max-height: 100%;
-  aspect-ratio: 4 / 3;
+  justify-items: center;
+  padding-top: 7vh;
   overflow: hidden;
-  border: var(--bezel) solid var(--frame);
-  border-radius: 34px;
-  background: var(--ice);
-  color: #0c2340;
+  border: 16px solid var(--case);
+  border-radius: 48px;
+  background: #fff;
+  color: #0f3d2e;
 }
-#qr { height: min(82%, 26rem); aspect-ratio: 1; fill: #0c2340; }
-#no-network { max-width: 18rem; margin: 0; text-align: center; }
 #glass > * { grid-area: 1 / 1; }
-#connecting, #waiting { display: none; margin: 0; }
-#connecting { font-size: 1.6rem; font-weight: 600; font-stretch: 85%; animation: breathe 1.4s ease-in-out infinite alternate; }
+#glass p { color: inherit; }
+#qr { width: min(50vh, 100% - 5rem); aspect-ratio: 1; fill: #0f3d2e; }
+#no-network { max-width: 17rem; font-size: 1.25rem; text-align: center; }
+#connecting, #waiting, #video { display: none; }
+#connecting { margin-top: 18vh; font-size: 2rem; font-weight: 700; letter-spacing: -.02em; animation: breathe 1.4s ease-in-out infinite alternate; }
 @keyframes breathe { to { opacity: .35; } }
-#waiting { margin: 0 1rem; padding: .7rem 1.2rem; border-radius: 1.4rem; background: var(--ice); color: #0c2340; }
-#video { display: none; width: 100%; height: 100%; object-fit: contain; }
-
-#guide { align-self: center; max-width: 27rem; }
-h1 {
-  margin: 0 0 1.5rem;
-  font-size: clamp(2rem, 4.4vw, 3.1rem);
-  font-weight: 600;
-  font-stretch: 75%;
-  line-height: 1;
-  text-wrap: balance;
-}
-#notice { margin: 0 0 1.25rem; padding: .7rem 1rem; border-radius: 10px; background: var(--ice); color: #0c2340; }
-small { display: block; margin-top: .2rem; color: var(--muted); font-size: .9em; }
-strong { font-weight: 600; text-decoration: underline; text-decoration-color: var(--live); text-decoration-thickness: 3px; text-underline-offset: 3px; }
-ol { margin: 0 0 1.5rem; padding-left: 1.4rem; }
-li { padding-left: .35rem; }
-li + li { margin-top: .6rem; }
-li::marker { font-weight: 600; }
-#manual { display: flex; gap: 2.25rem; margin: 0 0 1.25rem; }
-dt { color: var(--muted); }
-dd { margin: 0; font-size: 1.35rem; font-weight: 600; font-stretch: 85%; user-select: text; }
-#code { letter-spacing: .08em; }
-.note { margin: 0; color: var(--muted); font-size: .9rem; }
-
-#foot { grid-column: 1 / -1; display: flex; align-items: center; gap: .5rem; padding-top: 1.25rem; color: var(--muted); font-size: .9rem; }
-#cable { margin-right: auto; }
+#video { width: 100%; height: 100%; object-fit: contain; }
 
 button {
   display: inline-flex;
   align-items: center;
-  gap: .5rem;
-  min-height: 2.25rem;
-  padding: 0 .9rem;
+  gap: .6rem;
+  min-height: 2.75rem;
+  padding: 0;
   border: 0;
-  border-radius: 1.125rem;
+  border-radius: 1.5rem;
   background: transparent;
   color: inherit;
   font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
 }
-button:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
-:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
+button svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+:focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
 
-#controls {
-  position: fixed;
-  inset: auto 0 1.5rem;
-  display: none;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: .25rem;
-  width: fit-content;
-  max-width: calc(100% - 1rem);
-  margin: auto;
-  padding: .4rem;
-  border-radius: 1.6rem;
-  background: rgb(12 35 64 / .88);
-  color: #edf4f9;
-  transition: opacity .2s;
-}
-#stats { padding: 0 .9rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#foot { position: absolute; left: 3.5rem; bottom: 1.75rem; display: flex; gap: 1.75rem; color: var(--muted); font-size: .9375rem; }
+#foot button { border-radius: .25rem; text-decoration: underline; text-underline-offset: .25em; }
+#foot button:hover { color: var(--ink); }
 
-button svg { width: 1.1rem; height: 1.1rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+/* Answers, in place of the code. */
+#help { height: 100vh; padding: 2.75rem 3.5rem; overflow: auto; }
+#help h1 { margin: 1.75rem 0 2rem; font-size: 2.75rem; }
+#close-help { padding: 0 1.1rem 0 .75rem; background: var(--raised); }
+#answers { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1.9rem 3.5rem; }
+#manual b { color: var(--ink); user-select: text; }
+.help :is(#intro, #glass, #foot) { display: none; }
 
-/* The code gives way while the device connects. */
+/* The device rises while it connects, until it is the whole window. */
+[data-state="connecting"] #glass { top: 5vh; }
 [data-state="connecting"] :is(#qr, #no-network) { display: none; }
 [data-state="connecting"] #connecting { display: block; }
 
-/* Live: the iPad grows until it is the whole window. */
-[data-state="live"] { display: block; padding: 0; background: #000; }
-[data-state="live"] :is(#guide, #foot, #qr, #no-network) { display: none; }
-[data-state="live"] #glass { height: 100vh; max-height: none; aspect-ratio: auto; border: 0; border-radius: 0; background: #000; }
+.troubled #glass { top: 26vh; }
+
+[data-state="live"] { background: #000; }
+[data-state="live"] :is(#intro, #foot, #qr, #no-network) { display: none; }
+[data-state="live"] #glass { inset: 0; max-width: none; padding: 0; border: 0; border-radius: 0; background: #000; }
 [data-state="live"] #video { display: block; transition: opacity .3s; }
-[data-state="live"].waiting #video { opacity: .3; }
-[data-state="live"].waiting #waiting { display: block; }
+.waiting #video { opacity: .3; }
+.waiting #waiting { display: block; align-self: center; margin: 0 1rem; padding: .8rem 1.4rem; border-radius: 1.6rem; background: #d8eedf; font-size: 1.1rem; font-weight: 600; }
+
+#controls {
+  position: fixed;
+  inset: auto 0 1.75rem;
+  display: none;
+  width: fit-content;
+  margin: auto;
+  padding: .4rem;
+  border-radius: 1.9rem;
+  background: #0a2a20;
+  color: #fff;
+  transition: opacity .2s;
+}
+#controls button { min-height: 3rem; padding: 0 1.25rem; }
+#controls button:hover { background: #1c4a39; }
 [data-state="live"] #controls { display: flex; }
 [data-state="live"].quiet { cursor: none; }
 [data-state="live"].quiet #controls:not(:focus-within) { opacity: 0; }
 
 /* An upright phone: the buttons keep their names for screen readers. */
-@media (max-width: 520px) {
-  #controls span:not(#stats) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  #controls button { padding: 0 1.4rem; }
+@media (max-width: 420px) {
+  #controls span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 
-::view-transition-group(glass) { animation-duration: .45s; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
+/* A narrow window: the device looks out from below. */
+@media (max-width: 760px) {
+  #intro { left: 1.5rem; top: 1.5rem; width: calc(100vw - 3rem); }
+  #glass, .troubled #glass { left: 1.5rem; right: 1.5rem; top: 45vh; padding-top: 4vh; }
+  #qr { width: min(38vh, 100% - 3rem); }
+  #foot { left: 0; right: 0; bottom: 0; justify-content: center; padding: .5rem; background: var(--mint); }
+  #help { padding: 1.5rem; }
+}
+
+::view-transition-group(glass) { animation-duration: .5s; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
   #controls, #video { transition: none; }
   #connecting { animation: none; }
-}
-
-@media (max-width: 760px) {
-  body { grid-template: auto 1fr auto / 1fr; row-gap: 1.5rem; padding: 1.5rem 1.5rem 1rem; overflow: auto; }
-  #glass { max-width: 22rem; justify-self: center; }
-  #guide { align-self: start; }
 }

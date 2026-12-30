@@ -4,6 +4,11 @@ Muestra la pantalla de tu iPhone o iPad en un PC con Windows, sin instalar nada 
 
 El PC muestra un código QR, el dispositivo lo abre en Safari y la imagen va directa del uno al otro por tu red. Es gratuito, de código abierto y no necesita cuentas.
 
+<p align="center">
+  <img src="docs/images/pc.png" width="66%" alt="El PC muestra un código QR">
+  <img src="docs/images/phone-ready.png" width="26%" alt="El iPhone explica qué opción elegir">
+</p>
+
 ## Requisitos
 
 | | Necesitas |
@@ -24,11 +29,14 @@ Las versiones anteriores de Safari no permiten compartir la pantalla. Puedes act
 
 Ya puedes abrir otras apps. No cierres Safari: se cortaría la imagen.
 
+<p align="center">
+  <img src="docs/images/pc-live.png" width="66%" alt="La pantalla del iPad en el PC">
+  <img src="docs/images/phone-sharing.png" width="22%" alt="El iPhone indica que está compartiendo">
+</p>
+
 ### «La conexión no es privada»
 
-Este aviso aparece cuando la página la sirve tu propio PC. Safari exige HTTPS para compartir la pantalla y ninguna entidad certifica direcciones locales como `192.168.0.10`, así que el PC crea su propio certificado. En tu red de casa, toca **Mostrar detalles** y luego **Visitar este sitio web**. No lo aceptes en una red pública.
-
-El aviso no aparece si se usa la página pública (más abajo).
+No deberías ver este aviso: el QR abre `asoma.kante.cc`. Solo aparece cuando la página la sirve tu propio PC, porque no hay Internet o porque lo has elegido. Safari exige HTTPS para compartir la pantalla y ninguna entidad certifica direcciones locales como `192.168.0.10`, así que el PC crea su propio certificado. En tu red de casa, toca **Mostrar detalles** y luego **Visitar este sitio web**. No lo aceptes en una red pública.
 
 ## Limitaciones
 
@@ -39,12 +47,13 @@ El aviso no aparece si se usa la página pública (más abajo).
 ## Privacidad
 
 - El vídeo no pasa por ningún servidor.
-- La página pública solo transmite los datos necesarios para conectar los dos equipos, cifrados con una clave que va en el QR. Quien la administra no puede leerlos, aunque sí ve las direcciones IP públicas que se conectan.
+- La página `asoma.kante.cc` solo transmite los datos necesarios para conectar los dos equipos, cifrados con una clave que va en el QR. Quien la administra no puede leerlos, aunque sí ve las direcciones IP públicas que se conectan.
+- Con `page = ""` en los ajustes, nada sale de tu red.
 - No hay cuentas, anuncios ni estadísticas.
 
-## Página pública, sin aviso
+## Usar tu propia página
 
-La carpeta [`relay`](relay) contiene la página y un pequeño programa para Cloudflare Workers. Para publicar la tuya necesitas Node.js 22 y una cuenta gratuita de Cloudflare:
+La página pública y el pequeño programa que la acompaña están en [`relay`](relay). Puedes publicar tu copia en Cloudflare Workers con Node.js 22 y una cuenta gratuita:
 
 ```powershell
 cd relay
@@ -56,17 +65,17 @@ El último comando muestra la dirección. Escríbela en `%APPDATA%\Asoma\config.
 
 ```toml
 [web]
-page = "https://share-screen.tu-cuenta.workers.dev"
+page = "https://asoma.tu-cuenta.workers.dev"
 ```
 
-Si la página no está disponible, el programa usa la del propio PC.
+Con `page = ""`, solo se usa la página del PC.
 
 ## Memoria
 
 | Situación | Memoria privada |
 |---|---|
 | En la bandeja | 5 MB |
-| Ventana abierta | 140-150 MB |
+| Ventana abierta | 145-165 MB |
 | Mostrando la pantalla | 215-260 MB |
 
 Casi todo corresponde a WebView2, el componente de Windows que dibuja la ventana. Se libera al cerrarla.
@@ -86,7 +95,7 @@ El programa queda en `target/release/asoma.exe`. El diseño está en [docs/ARCHI
 | Función | Estado |
 |---|---|
 | Compartir desde un iPhone y un iPad por Wi-Fi | Probado con dispositivos reales |
-| Página pública de Cloudflare | Probada con Chrome; falta Safari |
+| Página `asoma.kante.cc` | Probada con Chrome; falta Safari |
 | Giro de la pantalla y aviso de conexión perdida | Probados con Chrome; falta un dispositivo real |
 | Instalador | Creado, sin probar |
 | Windows 11 | Sin probar |
@@ -100,6 +109,8 @@ Se agradecen los errores bien explicados, las traducciones y los cambios. Lee [C
 ## Licencia
 
 [GPL-3.0](LICENSE). Puedes usar, estudiar, modificar y compartir el programa, también con fines comerciales. Si distribuyes una versión modificada, tiene que seguir siendo libre y con su código disponible.
+
+La fuente [Albert Sans](https://github.com/usted/Albert-Sans) se incluye con su propia licencia, [SIL Open Font 1.1](crates/mirror-desktop/ui/albert-sans.LICENSE.txt).
 
 ## Origen
 

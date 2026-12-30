@@ -12,6 +12,15 @@
 <script src="main.js" defer></script>
 </head>
 <body data-state="idle">
+<main id="intro">
+  <div role="status">
+    <h1 id="title"></h1>
+    <p id="lead"></p>
+  </div>
+  <p id="trust" class="note" data-text="trust"></p>
+  <p id="cable" class="note" role="status" hidden></p>
+</main>
+
 <div id="glass">
   <svg id="qr" role="img" shape-rendering="crispEdges"><path></path></svg>
   <p id="no-network" data-text="noNetwork" hidden></p>
@@ -20,29 +29,32 @@
   <p id="waiting" role="alert" data-text="waiting"></p>
 </div>
 
-<main id="guide">
-  <h1 data-text="title"></h1>
-  <p id="notice" role="status" hidden></p>
-  <ol>
-    <li data-text="scan"></li>
-    <li id="trust"><span data-text="trust"></span> <small data-text="trustReason"></small></li>
-    <li><span data-text="share"></span> <strong data-text="entire"></strong>.</li>
-  </ol>
-  <dl id="manual">
-    <div><dt data-text="address"></dt><dd id="address"></dd></div>
-    <div><dt data-text="code"></dt><dd id="code"></dd></div>
-  </dl>
-  <p class="note" data-text="needs"></p>
-</main>
-
 <footer id="foot">
-  <span id="cable" role="status"></span>
+  <button id="open-help" data-text="openHelp"></button>
   <button id="renew" data-text="renew"></button>
   <button id="language" data-text="language"></button>
 </footer>
 
+<section id="help" hidden>
+  <button id="close-help">
+    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 4l-6 6 6 6"/></svg>
+    <span data-text="closeHelp"></span>
+  </button>
+  <h1 data-text="help"></h1>
+  <div id="answers">
+    <div><h2 data-text="privateTitle"></h2><p data-text="privateText"></p></div>
+    <div><h2 data-text="oldTitle"></h2><p data-text="oldText"></p></div>
+    <div><h2 data-text="onlySafariTitle"></h2><p data-text="onlySafariText"></p></div>
+    <div><h2 data-text="networkTitle"></h2><p data-text="networkText"></p></div>
+    <div><h2 data-text="soundTitle"></h2><p data-text="soundText"></p></div>
+    <div id="manual">
+      <h2 data-text="manualTitle"></h2>
+      <p><span data-text="manualAddress"></span> <b id="address"></b> <span data-text="manualCode"></span> <b id="code"></b>.</p>
+    </div>
+  </div>
+</section>
+
 <div id="controls">
-  <span id="stats"></span>
   <button id="fullscreen">
     <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 8V3h5M12 3h5v5M17 12v5h-5M8 17H3v-5"/></svg>
     <span></span>

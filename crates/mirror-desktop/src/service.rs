@@ -25,7 +25,8 @@ type Reply = oneshot::Sender<Result<String, Refusal>>;
 pub struct Service {
     pub access: Arc<Access>,
     pub port: u16,
-    pub page: Option<String>,
+    /// Empty if only this computer serves the page.
+    pub page: String,
     runtime: Handle,
     waiting: Mutex<Option<Offer>>,
     answering: Mutex<Option<Reply>>,
@@ -36,7 +37,7 @@ pub struct Service {
 impl Service {
     pub fn start(
         settings: Option<&Path>,
-        public_page: Option<String>,
+        public_page: String,
     ) -> Result<(Self, mpsc::Receiver<Offer>), Box<dyn Error>> {
         // Without a network the address is unknown, but one may appear later.
         let address = mirror_web::local_address().unwrap_or(std::net::Ipv4Addr::LOCALHOST);

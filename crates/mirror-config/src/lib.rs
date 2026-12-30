@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+/// Its code is in the `relay` folder.
+const PUBLIC_PAGE: &str = "https://asoma.kante.cc";
 const FILE_NAME: &str = "config.toml";
 const APP_DIR: &str = "Asoma";
 /// A settings file is a few hundred bytes. Anything larger is not ours.
@@ -23,13 +25,20 @@ pub struct Config {
 }
 
 /// How phones and tablets open the sharing page.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Web {
-    /// Public copy of the page, which avoids the certificate warning. Without
-    /// one, this computer serves the page itself.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub page: Option<String>,
+    /// Public copy of the page, which avoids the certificate warning. If it is
+    /// empty, only this computer serves the page.
+    pub page: String,
+}
+
+impl Default for Web {
+    fn default() -> Self {
+        Self {
+            page: PUBLIC_PAGE.into(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -114,17 +123,17 @@ impl Config {
     }
 
     fn validate(&self) -> Result<(), ConfigError> {
-        if let Some(page) = &self.web.page {
-            // Browsers only capture the screen from secure pages. They trust
-            // `localhost`, which is enough to develop the page.
-            let is_secure = ["https://", "http://localhost:"]
-                .iter()
-                .any(|start| page.starts_with(start));
-            if !is_secure {
-                return Err(ConfigError::Page(page.clone()));
-            }
+        // Browsers only capture the screen from secure pages. They trust
+        // `localhost`, which is enough to develop the page.
+        let page = &self.web.page;
+        let is_secure = ["https://", "http://localhost:"]
+            .iter()
+            .any(|start| page.starts_with(start));
+        if page.is_empty() || is_secure {
+            Ok(())
+        } else {
+            Err(ConfigError::Page(page.clone()))
         }
-        Ok(())
     }
 }
 
@@ -183,7 +192,7 @@ mod tests {
         let dir = dir();
         let path = dir.path().join("Configuración ñ").join(FILE_NAME);
         let mut config = Config::default();
-        config.web.page = Some("https://example.com/ñ".into());
+        config.web.page = "https://example.com/ñ".into();
         config.log.level = LogLevel::Debug;
 
         config.save(&path).unwrap();
@@ -274,14 +283,14 @@ mod tests {
     #[test]
     fn the_public_page_must_be_secure() {
         let page = |page: &str| Config {
-            web: Web {
-                page: Some(page.into()),
-            },
+            web: Web { page: page.into() },
             ..Config::default()
         };
         assert!(page("https://example.com").validate().is_ok());
         assert!(page("http://localhost:8787").validate().is_ok());
-        for wrong in ["", "http://example.com", "http://localhost.example.com"] {
+        assert!(page("").validate().is_ok());
+        assert!(Config::default().validate().is_ok());
+        for wrong in ["http://example.com", "http://localhost.example.com"] {
             assert!(page(wrong).validate().is_err(), "{wrong}");
         }
     }

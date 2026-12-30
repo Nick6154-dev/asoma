@@ -36,17 +36,17 @@ function render() {
   for (const node of document.querySelectorAll('[data-text]')) node.textContent = text[node.dataset.text];
   element('fullscreen').lastElementChild.textContent = fullscreen ? text.windowed : text.fullscreen;
   for (const id of ['fullscreen', 'stop']) element(id).title = element(id).textContent.trim();
-  element('notice').hidden = !notice;
-  element('notice').textContent = notice ? text[notice] : '';
+  [element('title').textContent, element('lead').textContent] = text[notice ?? 'idle'];
+  document.body.classList.toggle('troubled', notice === 'lost' || notice === 'failed');
   if (!status) return;
 
   const { link, code, cable } = status;
   const qr = link && (relayQr ?? link.qr);
   element('qr').toggleAttribute('hidden', !qr);
   element('no-network').hidden = Boolean(qr);
-  // Only the page of this PC has a warning, and an address short enough to type.
+  // Only the page of this PC has a warning.
   element('trust').hidden = Boolean(relayQr);
-  element('manual').hidden = !link || Boolean(relayQr);
+  element('manual').hidden = !link;
   if (qr) {
     element('qr').setAttribute('viewBox', `0 0 ${qr.size} ${qr.size}`);
     element('qr').setAttribute('aria-label', text.qr);
@@ -54,7 +54,8 @@ function render() {
     element('address').textContent = link.address;
     element('code').textContent = code;
   }
-  element('cable').textContent = cable.length ? text.cable(cable[0].name) : text.noCable;
+  element('cable').hidden = !cable.length;
+  element('cable').textContent = cable.length ? text.cable(cable[0].name) : '';
 }
 
 async function refresh() {
@@ -72,6 +73,16 @@ async function updateRelayQr() {
   if ((relay?.url ?? null) !== (url ?? null)) return;
   relayQr = qr;
   render();
+}
+
+function showHelp(visible) {
+  document.body.classList.toggle('help', visible);
+  element('help').hidden = !visible;
+}
+
+function closeHelp() {
+  showHelp(false);
+  element('open-help').focus();
 }
 
 function setState(state) {
@@ -93,9 +104,10 @@ async function receiveFromPage() {
 /** Resolves to `false` if the device cannot be answered. */
 async function receive(sdp, answer) {
   end(null);
+  showHelp(false);
 
   const peer = new RTCPeerConnection();
-  const mine = { peer, control: null, watchTimer: 0, last: null, signs: -1, seen: performance.now(), live: false };
+  const mine = { peer, control: null, watchTimer: 0, signs: -1, seen: performance.now(), live: false };
   session = mine;
   mine.watchTimer = setInterval(() => watch(mine), WATCH_INTERVAL_MS);
   setState('connecting');
@@ -191,16 +203,6 @@ async function watch(mine) {
   } else if (silence > LOST_AFTER_MS) {
     end('lost');
   }
-  const picture = reports.find(({ type, kind }) => type === 'inbound-rtp' && kind === 'video');
-  if (picture) showStats(mine, picture);
-}
-
-function showStats(mine, now) {
-  const seconds = mine.last ? (now.timestamp - mine.last.timestamp) / 1000 : 0;
-  const megabits = seconds ? ((now.bytesReceived - mine.last.bytesReceived) * 8) / seconds / 1e6 : 0;
-  mine.last = now;
-  if (!now.frameWidth || document.body.classList.contains('quiet')) return;
-  element('stats').textContent = `${now.frameWidth} × ${now.frameHeight}, ${now.framesPerSecond ?? 0} fps, ${megabits.toFixed(1)} Mb/s`;
 }
 
 async function setFullscreen(enabled) {
@@ -250,6 +252,11 @@ element('renew').addEventListener('click', async () => {
   await invoke('renew_code');
   refresh();
 });
+element('open-help').addEventListener('click', () => {
+  showHelp(true);
+  element('close-help').focus();
+});
+element('close-help').addEventListener('click', closeHelp);
 element('language').addEventListener('click', () => {
   language = language === 'es' ? 'en' : 'es';
   localStorage.setItem('language', language);
@@ -258,6 +265,7 @@ element('language').addEventListener('click', () => {
 addEventListener('pointermove', wake);
 addEventListener('keydown', ({ key }) => {
   wake();
+  if (key === 'Escape' && document.body.classList.contains('help')) closeHelp();
   if (!session) return;
   if (key === 'F11') setFullscreen(!fullscreen);
   if (key === 'Escape' && fullscreen) setFullscreen(false);
