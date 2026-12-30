@@ -33,7 +33,7 @@ const TLS_HANDSHAKE: u8 = 0x16;
 const SCRIPT: &str = "text/javascript; charset=utf-8";
 const CODE_HEADER: &str = "x-code";
 const CONTENT_POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; \
-    connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+    connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 /// A sender that wants to share its screen.
 #[derive(Debug)]
@@ -85,6 +85,7 @@ impl Page {
             (&Method::GET, "/page.js") => (SCRIPT, include_str!("../page/page.js")),
             (&Method::GET, "/secret.js") => (SCRIPT, include_str!("../page/secret.js")),
             (&Method::GET, "/text.js") => (SCRIPT, include_str!("../page/text.js")),
+            (&Method::GET, "/icon.svg") => ("image/svg+xml", include_str!("../page/icon.svg")),
             (&Method::POST, "/offer") => {
                 return match self.negotiate(request, peer, own).await {
                     Ok(sdp) => respond(StatusCode::OK, "application/sdp", sdp),
@@ -308,6 +309,7 @@ mod tests {
             ("/page.js", StatusCode::OK),
             ("/secret.js", StatusCode::OK),
             ("/text.js", StatusCode::OK),
+            ("/icon.svg", StatusCode::OK),
             ("/_headers", StatusCode::NOT_FOUND),
             ("/page.css", StatusCode::OK),
             ("/offer", StatusCode::NOT_FOUND),
