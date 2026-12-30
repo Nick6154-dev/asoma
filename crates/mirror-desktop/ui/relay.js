@@ -10,9 +10,10 @@
 class Relay {
   static RETRY_MS = [2000, 5000, 15000, 30000];
   static PING_MS = 30000;
+  static PONG_LIMIT_MS = 5000;
 
   constructor(page, onChange, onOffer) {
-    Object.assign(this, { page, onChange, onOffer, attempts: 0, socket: null, url: null });
+    Object.assign(this, { page, onChange, onOffer, attempts: 0, pong: 0, socket: null, url: null });
     this.renew();
   }
 
@@ -22,8 +23,21 @@ class Relay {
     this.connect();
   }
 
+  /** A connection that broke without notice looks open: only an answer proves it works. */
+  check() {
+    if (this.socket.readyState !== WebSocket.OPEN) {
+      if (this.socket.readyState === WebSocket.CLOSED) this.connect();
+      return;
+    }
+    if (this.pong) return;
+    this.socket.send('ping');
+    this.pong = setTimeout(() => this.connect(), Relay.PONG_LIMIT_MS);
+  }
+
   connect() {
     clearTimeout(this.retry);
+    clearTimeout(this.pong);
+    this.pong = 0;
     this.setUrl(null);
     this.socket?.close();
     const { room, key } = this.secret;
@@ -35,10 +49,14 @@ class Relay {
     let ping = 0;
     socket.onopen = () => {
       this.attempts = 0;
-      ping = setInterval(() => socket.send('ping'), Relay.PING_MS);
+      ping = setInterval(() => this.check(), Relay.PING_MS);
       this.setUrl(new URL(`/#${room}.${key}`, this.page).href);
     };
-    socket.onmessage = ({ data }) => { if (typeof data !== 'string') this.receive(data, socket, key); };
+    socket.onmessage = ({ data }) => {
+      clearTimeout(this.pong);
+      this.pong = 0;
+      if (typeof data !== 'string') this.receive(data, socket, key);
+    };
     socket.onclose = () => {
       clearInterval(ping);
       if (this.socket !== socket) return;

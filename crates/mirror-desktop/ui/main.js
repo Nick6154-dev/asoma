@@ -12,7 +12,8 @@ const SAME_SHAPE = 0.05;
 const FIT_CHECK_MS = 400;
 /** A device that is there answers every 2 or 3 seconds, even if nothing moves. */
 const WAITING_AFTER_MS = 4000;
-const LOST_AFTER_MS = 10000;
+/** The page on the device tries to connect again by itself in the meantime. */
+const LOST_AFTER_MS = 25000;
 /** Time for the picture to appear after the device asks to share. */
 const CONNECTION_LIMIT_MS = 20000;
 
@@ -27,6 +28,7 @@ let quietTimer = 0;
 let shape = 0;
 /** Degrees to the left that the person has turned the picture. */
 let turn = 0;
+let fitting = false;
 let relay = null;
 let relayQr = null;
 
@@ -39,7 +41,7 @@ function render() {
   element('fullscreen').lastElementChild.textContent = fullscreen ? text.windowed : text.fullscreen;
   for (const id of ['rotate', 'fullscreen', 'stop']) element(id).title = element(id).textContent.trim();
   [element('title').textContent, element('lead').textContent] = text[notice ?? 'idle'];
-  document.body.classList.toggle('troubled', notice === 'lost' || notice === 'failed');
+  document.body.classList.toggle('troubled', notice !== null && notice !== 'ended');
   if (!status) return;
 
   const { link, code, cable } = status;
@@ -105,14 +107,21 @@ async function receiveFromPage() {
 
 /** Resolves to `false` if the device cannot be answered. */
 async function receive(sdp, answer) {
-  end(null);
+  const previous = session;
+  // After a cut, the same device comes back: the window stays as it is.
+  const resumed = Boolean(previous?.waiting);
+  if (resumed) release(previous);
+  else end(null);
   showHelp(false);
 
   const peer = new RTCPeerConnection();
-  const mine = { peer, control: null, watchTimer: 0, signs: -1, seen: performance.now(), live: false };
+  const mine = {
+    peer, resumed, control: null, watchTimer: 0, signs: -1, seen: performance.now(), live: false,
+    waiting: resumed, silentSince: previous?.silentSince, health: resumed ? previous.health : new Health(note),
+  };
   session = mine;
   mine.watchTimer = setInterval(() => watch(mine), WATCH_INTERVAL_MS);
-  setState('connecting');
+  if (!resumed) setState('connecting');
   const endMine = (reason) => { if (session === mine) end(reason); };
 
   peer.addEventListener('track', ({ track, receiver }) => {
@@ -122,11 +131,15 @@ async function receive(sdp, answer) {
   });
   peer.addEventListener('datachannel', ({ channel }) => {
     mine.control = channel;
-    channel.addEventListener('message', ({ data }) => { if (data === 'bye') endMine('ended'); });
+    channel.addEventListener('message', ({ data }) => {
+      if (data === 'bye') endMine('ended');
+      else mine.health.hear(data);
+    });
   });
   peer.addEventListener('connectionstatechange', () => {
-    if (peer.connectionState === 'failed') endMine('lost');
-    if (peer.connectionState === 'closed') endMine('ended');
+    // Once there is a picture, `watch` decides: the device may come back.
+    if (peer.connectionState === 'failed' && !mine.live && !resumed) endMine('failed');
+    if (peer.connectionState === 'closed' && !mine.waiting) endMine('ended');
   });
 
   try {
@@ -138,7 +151,8 @@ async function receive(sdp, answer) {
     return true;
   } catch (error) {
     console.error(error);
-    endMine('failed');
+    // After a cut there are more attempts, and `watch` knows when to give up.
+    if (!resumed) endMine('failed');
     return false;
   }
 }
@@ -166,13 +180,11 @@ function gathered(peer) {
 function end(reason) {
   notice = reason;
   if (session) {
-    const { peer, control, watchTimer } = session;
+    if (session.control?.readyState === 'open') session.control.send('bye');
+    session.health.close(reason);
+    release(session);
     session = null;
-    clearInterval(watchTimer);
-    document.body.classList.remove('waiting');
-    if (control?.readyState === 'open') control.send('bye');
-    // Closing at once would drop the message.
-    setTimeout(() => peer.close(), 200);
+    document.body.classList.remove('waiting', 'weak');
     video.srcObject = null;
     setTurn(0);
     if (fullscreen) setFullscreen(false);
@@ -182,6 +194,17 @@ function end(reason) {
     refresh();
   }
   render();
+}
+
+function release({ peer, watchTimer, lock }) {
+  clearInterval(watchTimer);
+  lock?.release();
+  // Closing at once would drop the last message.
+  setTimeout(() => peer.close(), 200);
+}
+
+function note(text, warning = false) {
+  invoke('note', { text, warning });
 }
 
 /**
@@ -197,15 +220,45 @@ async function watch(mine) {
   const signs = reports
     .filter(({ type }) => type === 'candidate-pair')
     .reduce((sum, pair) => sum + pair.bytesReceived + pair.responsesReceived + pair.requestsReceived, 0);
-  if (signs !== mine.signs) Object.assign(mine, { signs, seen: now });
+  // It goes down when WebRTC forgets a path that no longer works.
+  if (signs > mine.signs) mine.seen = now;
+  mine.signs = signs;
 
   const silence = now - mine.seen;
-  document.body.classList.toggle('waiting', mine.live && silence > WAITING_AFTER_MS);
   if (!mine.live) {
-    if (silence > CONNECTION_LIMIT_MS) end('failed');
-  } else if (silence > LOST_AFTER_MS) {
-    end('lost');
+    if (mine.resumed && now - mine.silentSince > LOST_AFTER_MS + CONNECTION_LIMIT_MS) end(mine.health.cause());
+    else if (!mine.resumed && silence > CONNECTION_LIMIT_MS) end('failed');
+    return;
   }
+  if (silence > LOST_AFTER_MS) {
+    end(mine.health.cause());
+  } else if (silence > WAITING_AFTER_MS && !mine.waiting) {
+    Object.assign(mine, { waiting: true, silentSince: mine.seen });
+    document.body.classList.add('waiting');
+    // The device comes back through the page, so its connection must work.
+    relay?.check();
+    const { link } = await invoke('status');
+    if (session === mine) mine.health.silent(!link);
+  } else if (silence < WAITING_AFTER_MS) {
+    if (mine.waiting) recovered(mine);
+    mine.health.add(reports);
+    document.body.classList.toggle('weak', Boolean(mine.health.weak));
+  }
+}
+
+function recovered(mine) {
+  mine.waiting = false;
+  document.body.classList.remove('waiting');
+  mine.health.back((performance.now() - mine.silentSince) / 1000);
+}
+
+/** Keeps the screen on, and so the PC awake, while there is a picture. */
+async function keepAwake() {
+  if (document.hidden || !session?.live) return;
+  const lock = await navigator.wakeLock.request('screen').catch(() => null);
+  if (!lock) return;
+  if (session?.live) session.lock = lock;
+  else lock.release();
 }
 
 async function setFullscreen(enabled) {
@@ -226,21 +279,27 @@ function rotate() {
   fitWindow();
 }
 
+/** Width divided by height of the picture as it is shown, or 0 without one. */
+function pictureShape() {
+  const { videoWidth: width, videoHeight: height } = video;
+  if (!session || !width || !height) return 0;
+  return turn % 180 ? height / width : width / height;
+}
+
 /** Gives the window the shape of the device, also after a rotation. */
 async function fitWindow() {
-  const picture = [video.videoWidth, video.videoHeight];
-  if (turn % 180) picture.reverse();
-  const [width, height] = picture;
-  if (!session || !width || !height) return;
-  const latest = width / height;
-  if (isClose(latest, shape)) return;
-  shape = latest;
+  if (fitting || !pictureShape() || isClose(pictureShape(), shape)) return;
+  // One at a time: two changes at once could end in the wrong order.
+  fitting = true;
   // Windows applies the size later and, rarely, not at all: check it once.
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    await invoke('fit_window', { picture });
+  for (let attempts = 2; attempts > 0 && pictureShape(); attempts -= 1) {
+    shape = pictureShape();
+    await invoke('fit_window', { picture: [shape, 1] });
     await new Promise((done) => setTimeout(done, FIT_CHECK_MS));
-    if (shape !== latest || isClose(innerWidth / innerHeight, latest)) return;
+    if (!isClose(pictureShape(), shape)) attempts = 3;
+    else if (isClose(innerWidth / innerHeight, shape)) break;
   }
+  fitting = false;
 }
 
 const isClose = (one, other) => Math.abs(one / other - 1) < SAME_SHAPE;
@@ -255,7 +314,12 @@ function wake() {
 
 video.addEventListener('playing', () => {
   if (!session) return;
-  session.live = true;
+  if (!session.live) {
+    session.live = true;
+    if (session.waiting) recovered(session);
+    else note(`sharing started, ${video.videoWidth}x${video.videoHeight}`);
+    keepAwake();
+  }
   fitWindow();
   setState('live');
   wake();
@@ -274,6 +338,7 @@ element('open-help').addEventListener('click', () => {
   showHelp(true);
   element('close-help').focus();
 });
+element('open-log').addEventListener('click', () => invoke('open_log'));
 element('close-help').addEventListener('click', closeHelp);
 element('language').addEventListener('click', () => {
   language = language === 'es' ? 'en' : 'es';
@@ -290,7 +355,11 @@ addEventListener('keydown', ({ key }) => {
   if (key === 'Escape' && fullscreen) setFullscreen(false);
 });
 addEventListener('contextmenu', (event) => event.preventDefault());
-document.addEventListener('visibilitychange', refresh);
+document.addEventListener('visibilitychange', () => {
+  refresh();
+  keepAwake();
+});
+addEventListener('online', () => relay?.check());
 
 render();
 refresh();

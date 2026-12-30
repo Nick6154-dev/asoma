@@ -4,6 +4,14 @@ const GATHERING_LIMIT_MS = 3000;
 const CONNECTION_LIMIT_MS = 15000;
 const ANSWER_LIMIT_MS = 20000;
 const MAX_BITRATE = 12_000_000;
+/** A short cut often repairs itself. */
+const CUT_AFTER_MS = 3000;
+const RETRY_MS = 2000;
+const RECOVERY_LIMIT_MS = 60000;
+const RECOVERY_ATTEMPT_MS = 10000;
+const REPORT_EVERY = 5;
+/** The page checks the time every second. A larger jump means iOS paused it. */
+const PAUSE_MS = 5000;
 /** Sent by the relay when no PC is waiting. */
 const NO_PC = 4404;
 
@@ -20,7 +28,6 @@ const text = TEXT[language];
 const element = (id) => document.getElementById(id);
 let current = null;
 let link = null;
-let clock = 0;
 
 function show(state) {
   const [title, detail, action] = text[state];
@@ -31,21 +38,14 @@ function show(state) {
   element('action').disabled = state === 'connecting';
   if (state === 'code') askForCode();
   document.body.dataset.state = state;
-  clearInterval(clock);
-  if (state === 'sharing') startClock();
 }
 
 /** Shows for how long the screen has been on the PC. */
-function startClock() {
-  const start = Date.now();
-  const tick = () => {
-    const seconds = Math.floor((Date.now() - start) / 1000);
-    const parts = [Math.floor(seconds / 60) % 60, seconds % 60].map((part) => String(part).padStart(2, '0'));
-    if (seconds >= 3600) parts.unshift(Math.floor(seconds / 3600));
-    element('time').textContent = parts.join(':');
-  };
-  tick();
-  clock = setInterval(tick, 1000);
+function showTime(start) {
+  const seconds = Math.floor((Date.now() - start) / 1000);
+  const parts = [Math.floor(seconds / 60) % 60, seconds % 60].map((part) => String(part).padStart(2, '0'));
+  if (seconds >= 3600) parts.unshift(Math.floor(seconds / 3600));
+  element('time').textContent = parts.join(':');
 }
 
 function askForCode() {
@@ -57,13 +57,15 @@ function askForCode() {
 
 function stop(state) {
   if (!current) return;
-  const { peer, stream, control, timer } = current;
+  const { peer, stream, control, timer, cutTimer, lock } = current;
   current = null;
-  clearTimeout(timer);
+  clearInterval(timer);
+  clearTimeout(cutTimer);
+  lock?.release();
   if (control?.readyState === 'open') control.send('bye');
   stream.getTracks().forEach((track) => track.stop());
   // Closing at once would drop the message.
-  setTimeout(() => peer.close(), 200);
+  setTimeout(() => peer?.close(), 200);
   show(state);
 }
 
@@ -78,43 +80,119 @@ async function share() {
   }
   show('connecting');
 
-  const peer = new RTCPeerConnection();
-  const control = peer.createDataChannel('control');
-  const session = { peer, stream, control };
+  const session = { stream, peer: null, control: null, lock: null, timer: 0, cutTimer: 0, start: 0, recovering: false, paused: 0, offline: false };
   current = session;
-  const end = (state) => { if (current === session) stop(state); };
-
   const [track] = stream.getVideoTracks();
   track.contentHint = 'motion';
-  track.addEventListener('ended', () => end('stopped'));
-  control.addEventListener('message', ({ data }) => { if (data === 'bye') end('stopped'); });
-  peer.addEventListener('connectionstatechange', () => {
-    if (peer.connectionState === 'connected') {
-      clearTimeout(session.timer);
-      show('sharing');
-    } else if (peer.connectionState === 'failed') {
-      end(document.body.dataset.state === 'sharing' ? 'lost' : 'failed');
-    }
-  });
+  track.addEventListener('ended', () => { if (current === session) stop('stopped'); });
 
   try {
+    await connect(session, CONNECTION_LIMIT_MS + ANSWER_LIMIT_MS);
+  } catch (error) {
+    console.error(error);
+    if (current === session) stop(error instanceof Problem ? error.state : 'failed');
+    return;
+  }
+  session.start = Date.now();
+  session.timer = setInterval(follow, 1000, session, { last: Date.now(), count: 0 });
+  showTime(session.start);
+  show('sharing');
+  keepAwake();
+}
+
+/** Resolves when the picture can travel. Later, a cut starts the recovery. */
+async function connect(session, limit) {
+  const previous = session.peer;
+  const peer = new RTCPeerConnection();
+  const control = peer.createDataChannel('control');
+  Object.assign(session, { peer, control });
+  const isCurrent = () => current === session && session.peer === peer;
+  control.addEventListener('message', ({ data }) => { if (data === 'bye' && isCurrent()) stop('stopped'); });
+  const connected = new Promise((resolve, reject) => {
+    peer.addEventListener('connectionstatechange', () => {
+      const state = peer.connectionState;
+      if (state === 'connected') resolve();
+      if (state === 'failed') reject(new Problem('failed'));
+      if (!isCurrent() || !session.start) return;
+      clearTimeout(session.cutTimer);
+      if (state === 'failed') recover(session);
+      if (state === 'disconnected') session.cutTimer = setTimeout(recover, CUT_AFTER_MS, session);
+    });
+  });
+
+  // It may fail before anybody waits for it.
+  connected.catch(() => {});
+
+  const negotiate = async () => {
+    const [track] = session.stream.getVideoTracks();
     const transceiver = peer.addTransceiver(track, {
       direction: 'sendonly',
-      streams: [stream],
+      streams: [session.stream],
       sendEncodings: [{ maxBitrate: MAX_BITRATE }],
     });
     preferHardwareVideo(transceiver);
     await peer.setLocalDescription();
     await gathered(peer);
-    const send = link ? sendThroughRelay : sendToPc;
-    const sdp = await send(peer.localDescription.sdp);
-    if (current !== session) return;
-    session.timer = setTimeout(() => end('failed'), CONNECTION_LIMIT_MS);
+    const sdp = await (link ? sendThroughRelay : sendToPc)(peer.localDescription.sdp);
     await peer.setRemoteDescription({ type: 'answer', sdp });
+    await connected;
+  };
+  let timer = 0;
+  const expired = new Promise((_, reject) => { timer = setTimeout(() => reject(new Problem('failed')), limit); });
+  try {
+    await Promise.race([negotiate(), expired]);
+    if (!isCurrent()) throw new Problem('stopped');
   } catch (error) {
-    console.error(error);
-    end(error instanceof Problem ? error.state : 'failed');
+    peer.close();
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    previous?.close();
   }
+}
+
+/** The screen is still being captured, so a cut only needs another connection. */
+async function recover(session) {
+  if (current !== session || session.recovering) return;
+  session.recovering = true;
+  show('recovering');
+  const limit = Date.now() + RECOVERY_LIMIT_MS;
+  while (current === session && Date.now() < limit) {
+    try {
+      await connect(session, RECOVERY_ATTEMPT_MS);
+      session.recovering = false;
+      show('sharing');
+      return;
+    } catch (error) {
+      console.warn(error);
+      // The PC shows another code now: only a scan can help.
+      if (error instanceof Problem && error.state === 'code') break;
+    }
+    await new Promise((done) => setTimeout(done, RETRY_MS));
+  }
+  if (current === session) stop('lost');
+}
+
+/** Every second: shows the time, and tells the PC how things look from here. */
+async function follow(session, clock) {
+  showTime(session.start);
+  const now = Date.now();
+  if (now - clock.last > PAUSE_MS) session.paused += (now - clock.last) / 1000;
+  clock.last = now;
+  clock.count += 1;
+  if (session.recovering || session.control.readyState !== 'open') return;
+  if (clock.count % REPORT_EVERY && !session.paused && !session.offline) return;
+  const { paused, offline } = session;
+  Object.assign(session, { paused: 0, offline: false });
+  const reports = [...(await session.peer.getStats()).values()];
+  const video = reports.find(({ type }) => type === 'outbound-rtp');
+  if (session.control.readyState !== 'open') return;
+  session.control.send(JSON.stringify({ frames: video?.framesPerSecond, limit: video?.qualityLimitationReason, paused, offline }));
+}
+
+/** A device that locks itself stops sharing. Only works while Safari is in front. */
+function keepAwake() {
+  if (current && !document.hidden) navigator.wakeLock?.request('screen').then((lock) => { if (current) current.lock = lock; }, () => {});
 }
 
 /** The PC served this page, so it can be asked directly. */
@@ -179,6 +257,8 @@ element('form').addEventListener('submit', (event) => {
   else share();
 });
 addEventListener('pagehide', () => stop('stopped'));
+addEventListener('offline', () => { if (current) current.offline = true; });
+document.addEventListener('visibilitychange', keepAwake);
 
 function start() {
   // Browsers only capture the screen from secure pages.
@@ -198,5 +278,8 @@ function start() {
 }
 
 // Another scan may only change the part after `#`, which does not reload.
-addEventListener('hashchange', () => { if (!current) start(); });
+addEventListener('hashchange', () => {
+  if (current) link = Secret.LINK.exec(location.hash) ?? link;
+  else start();
+});
 start();

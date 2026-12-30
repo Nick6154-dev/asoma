@@ -45,6 +45,12 @@ No deberías ver este aviso: el QR abre `asoma.kante.cc`. Solo aparece cuando la
 - **Sin conexión por cable.** El programa detecta el dispositivo por USB, pero todavía no recibe su imagen.
 - **Apps protegidas.** Algunas apps de vídeo pueden ocultar su contenido al compartir la pantalla.
 
+## Si se corta la imagen
+
+El dispositivo vuelve a conectar solo durante un minuto, sin que tengas que tocar nada. Si no lo consigue, el PC dice la causa más probable: Wi-Fi floja, PC sin red o dispositivo que dejó de responder.
+
+El registro guarda los detalles: paquetes perdidos, retraso, cortes y si iOS puso Safari en pausa. Ábrelo desde **¿No funciona? > Abrir registro**. No sale de tu PC.
+
 ## Privacidad
 
 - El vídeo no pasa por ningún servidor.

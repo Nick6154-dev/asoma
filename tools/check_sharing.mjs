@@ -2,6 +2,8 @@
 //
 //   node tools/check_sharing.mjs target/release/asoma.exe [folder]
 //
+// `--cuts` checks bad networks instead: a weak one, a cut and a lost device.
+//
 // To check the public page, start it with `npx wrangler dev` in `relay` and add
 // `--page http://localhost:8787`.
 //
@@ -10,7 +12,8 @@
 // picture is drawn by this script, so the real screen is never captured.
 
 import { execFileSync, spawn } from 'node:child_process';
-import { copyFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createSocket } from 'node:dgram';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -25,7 +28,8 @@ const BROWSERS = [
 const words = process.argv.slice(2);
 const flag = words.indexOf('--page');
 const [, page] = flag < 0 ? [] : words.splice(flag, 2);
-const [exe, pictures] = words;
+const cuts = words.includes('--cuts');
+const [exe, pictures] = words.filter((word) => word !== '--cuts');
 if (!exe) throw new Error('usage: check_sharing.mjs <asoma.exe> [folder]');
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -91,6 +95,29 @@ class Tab {
   }
 }
 
+/**
+ * Carries the packets of both sides and loses some on the way. Each connection
+ * takes two ports: the one the PC talks to and the one the device talks to.
+ */
+async function badNetwork() {
+  let loss = 0;
+  const pairs = await Promise.all(Array.from({ length: 30 }, async () => {
+    const sides = [createSocket('udp4'), createSocket('udp4')];
+    const from = [];
+    for (const [index, side] of sides.entries()) {
+      side.on('error', () => {});
+      side.on('message', (data, sender) => {
+        from[index] = sender;
+        const other = from[1 - index];
+        if (other && Math.random() * 100 >= loss) sides[1 - index].send(data, other.port, other.address);
+      });
+      await new Promise((done) => side.bind(0, '127.0.0.1', done));
+    }
+    return sides.map((side) => side.address().port);
+  }));
+  return { pairs, lose(percent) { loss = percent; } };
+}
+
 /** Private memory, in MB, of a process and of everything it started. */
 function memory(pid) {
   const script = `
@@ -123,7 +150,7 @@ try {
     env: {
       ...process.env,
       WEBVIEW2_USER_DATA_FOLDER: join(folder, 'webview'),
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${APP_PORT}`,
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${APP_PORT} --allow-loopback-in-peer-connection`,
     },
   });
   started.push(app);
@@ -154,7 +181,7 @@ try {
   const browser = BROWSERS.find(existsSync);
   started.push(spawn(browser, [
     '--headless=new', `--remote-debugging-port=${SENDER_PORT}`, `--user-data-dir=${join(folder, 'sender')}`,
-    '--ignore-certificate-errors', '--no-first-run', '--window-size=430,932',
+    '--ignore-certificate-errors', '--allow-loopback-in-peer-connection', '--no-first-run', '--window-size=430,932',
     url,
   ], { stdio: 'ignore' }));
   const sender = await Tab.open(SENDER_PORT, (open) => open === url);
@@ -162,22 +189,6 @@ try {
   const tap = () => sender.run(`document.getElementById('action').click()`);
   await until('the page', async () => (await state()) === 'ready');
   await sender.picture('device-ready');
-  if (!page) check('a wrong code is refused', (await sender.run(
-    `fetch('/offer', { method: 'POST', headers: { 'x-code': 'WRONG2' }, body: 'v=0' }).then((r) => r.status)`)) === 403);
-  if (page) {
-    // Someone who knows the room, but not the key.
-    await sender.run(`(async () => {
-      const socket = new WebSocket(new URL('/room/' + link[1] + '/device', location.href.replace('http', 'ws')));
-      await new Promise((done) => { socket.onopen = done; });
-      socket.send(await Secret.seal(Secret.create().key, 'offer', 'v=0'));
-      await new Promise((done) => setTimeout(done, 500));
-      socket.close();
-    })()`);
-    check('a message with another key is ignored', await viewer.run(`document.body.dataset.state === 'idle'`));
-  }
-  if (!page) check('a large offer is refused', (await sender.run(
-    `fetch('/offer', { method: 'POST', headers: { 'x-code': '${status.code}' }, body: 'v=0' + 'x'.repeat(70000) }).then((r) => r.status)`)) === 413);
-
   // Replaces the capture with a drawing the size of an iPhone screen.
   await sender.run(`navigator.mediaDevices.getDisplayMedia = async () => {
     const canvas = Object.assign(document.createElement('canvas'), { width: 1206, height: 2622 });
@@ -199,88 +210,164 @@ try {
   const live = () => viewer.run(`document.body.dataset.state === 'live' && document.getElementById('video').videoWidth > 0`);
   const frames = () => viewer.run(`document.getElementById('video').getVideoPlaybackQuality().totalVideoFrames`);
 
-  await tap();
-  await until('the picture', live);
-  check('the picture arrives', (await state()) === 'sharing');
-  const before = await frames();
-  await sleep(5000);
-  const shown = (await frames()) - before;
-  await sender.picture('device-sharing');
-  check('the picture keeps moving', shown > 25, `${shown} frames in 5 s`);
-  // The whole picture is visible and the window has its shape.
-  const fits = (portrait) => viewer.run(`(() => {
-    const video = document.getElementById('video');
-    const box = video.getBoundingClientRect();
-    const picture = video.videoWidth / video.videoHeight;
-    return box.left >= 0 && box.top >= 0 && box.right <= innerWidth + 1 && box.bottom <= innerHeight + 1
-      && (picture < 1) === ${portrait} && Math.abs(innerWidth / innerHeight / picture - 1) < 0.03;
-  })()`);
-  const size = () => viewer.run(`innerWidth + 'x' + innerHeight + ' for ' + document.getElementById('video').videoWidth + 'x' + document.getElementById('video').videoHeight`);
-  check('an upright phone fits in the window', await fits(true), await size());
-  await viewer.picture('upright');
-  // Safari sends an upright picture when the phone is on its side.
-  const turned = () => viewer.run(`(() => {
-    const video = document.getElementById('video');
-    const box = video.getBoundingClientRect();
-    return box.left >= -1 && box.top >= -1 && box.right <= innerWidth + 1 && box.bottom <= innerHeight + 1
-      && Math.abs(innerWidth / innerHeight / (video.videoHeight / video.videoWidth) - 1) < 0.03;
-  })()`);
-  await viewer.run(`document.getElementById('rotate').click()`);
-  await until('the turned picture', turned).catch(() => {});
-  check('the picture can be turned by hand', await turned(), await size());
-  await sleep(500);
-  await viewer.picture('turned');
-  await viewer.run(`for (let i = 0; i < 3; i += 1) document.getElementById('rotate').click()`);
-  await until('the upright picture', () => fits(true)).catch(() => {});
-  check('four turns leave it as it was', await fits(true), await size());
-  await sender.run(`canvas.width = 2622; canvas.height = 1206; 0`);
-  await until('the rotation', () => fits(false)).catch(() => {});
-  check('turning the phone turns the window', await fits(false), await size());
-  await sleep(500);
-  const report = await viewer.run(`session.peer.getStats().then((all) => {
-    const stats = [...all.values()];
-    const video = stats.find((s) => s.type === 'inbound-rtp');
-    const pair = stats.find((s) => s.type === 'candidate-pair' && s.nominated);
-    return [all.get(video.codecId).mimeType, video.decoderImplementation, video.frameWidth + 'x' + video.frameHeight,
-      'delay ' + (1000 * video.jitterBufferDelay / video.jitterBufferEmittedCount).toFixed(0) + ' ms in buffer',
-      pair.currentRoundTripTime * 1000 + ' ms round trip'].join(', ');
-  })`);
-  console.log(`      ${report}`);
-  console.log(`      live window: ${memory(app.pid)}`);
-  await viewer.picture('live');
+  if (!cuts) {
+    if (!page) check('a wrong code is refused', (await sender.run(
+      `fetch('/offer', { method: 'POST', headers: { 'x-code': 'WRONG2' }, body: 'v=0' }).then((r) => r.status)`)) === 403);
+    if (page) {
+      // Someone who knows the room, but not the key.
+      await sender.run(`(async () => {
+        const socket = new WebSocket(new URL('/room/' + link[1] + '/device', location.href.replace('http', 'ws')));
+        await new Promise((done) => { socket.onopen = done; });
+        socket.send(await Secret.seal(Secret.create().key, 'offer', 'v=0'));
+        await new Promise((done) => setTimeout(done, 500));
+        socket.close();
+      })()`);
+      // A connection that broke without notice still looks open.
+      await viewer.run(`window.broken = relay.socket; broken.send = () => {}; relay.check()`);
+      await until('another connection', () => viewer.run(`relay.socket !== broken && relayQr !== null`));
+      check('a dead connection to the page is replaced', true);
+      check('a message with another key is ignored', await viewer.run(`document.body.dataset.state === 'idle'`));
+    }
+    if (!page) check('a large offer is refused', (await sender.run(
+      `fetch('/offer', { method: 'POST', headers: { 'x-code': '${status.code}' }, body: 'v=0' + 'x'.repeat(70000) }).then((r) => r.status)`)) === 413);
 
-  await tap();
-  await until('the end of the picture', () => viewer.run(`document.body.dataset.state === 'idle'`));
-  check('stopping on the iPad closes the picture', (await state()) === 'stopped');
-  check('the window recovers its size', await until('the first size', () => viewer.run('innerWidth === 1040 && innerHeight === 660')).catch(() => false));
+    await tap();
+    await until('the picture', live);
+    check('the picture arrives', (await state()) === 'sharing');
+    const before = await frames();
+    await sleep(5000);
+    const shown = (await frames()) - before;
+    await sender.picture('device-sharing');
+    check('the picture keeps moving', shown > 25, `${shown} frames in 5 s`);
+    // The whole picture is visible and the window has its shape.
+    const fits = (portrait) => viewer.run(`(() => {
+      const video = document.getElementById('video');
+      const box = video.getBoundingClientRect();
+      const picture = video.videoWidth / video.videoHeight;
+      return box.left >= 0 && box.top >= 0 && box.right <= innerWidth + 1 && box.bottom <= innerHeight + 1
+        && (picture < 1) === ${portrait} && Math.abs(innerWidth / innerHeight / picture - 1) < 0.03;
+    })()`);
+    const size = () => viewer.run(`innerWidth + 'x' + innerHeight + ' for ' + document.getElementById('video').videoWidth + 'x' + document.getElementById('video').videoHeight`);
+    check('an upright phone fits in the window', await fits(true), await size());
+    await viewer.picture('upright');
+    // Safari sends an upright picture when the phone is on its side.
+    const turned = () => viewer.run(`(() => {
+      const video = document.getElementById('video');
+      const box = video.getBoundingClientRect();
+      return box.left >= -1 && box.top >= -1 && box.right <= innerWidth + 1 && box.bottom <= innerHeight + 1
+        && Math.abs(innerWidth / innerHeight / (video.videoHeight / video.videoWidth) - 1) < 0.03;
+    })()`);
+    await viewer.run(`document.getElementById('rotate').click()`);
+    await until('the turned picture', turned).catch(() => {});
+    check('the picture can be turned by hand', await turned(), await size());
+    await sleep(500);
+    await viewer.picture('turned');
+    await viewer.run(`for (let i = 0; i < 3; i += 1) document.getElementById('rotate').click()`);
+    await until('the upright picture', () => fits(true)).catch(() => {});
+    check('four turns leave it as it was', await fits(true), await size());
+    await sender.run(`canvas.width = 2622; canvas.height = 1206; 0`);
+    await until('the rotation', () => fits(false)).catch(() => {});
+    check('turning the phone turns the window', await fits(false), await size());
+    await sleep(500);
+    const report = await viewer.run(`session.peer.getStats().then((all) => {
+      const stats = [...all.values()];
+      const video = stats.find((s) => s.type === 'inbound-rtp');
+      const pair = stats.find((s) => s.type === 'candidate-pair' && s.nominated);
+      return [all.get(video.codecId).mimeType, video.decoderImplementation, video.frameWidth + 'x' + video.frameHeight,
+        'delay ' + (1000 * video.jitterBufferDelay / video.jitterBufferEmittedCount).toFixed(0) + ' ms in buffer',
+        pair.currentRoundTripTime * 1000 + ' ms round trip'].join(', ');
+    })`);
+    console.log(`      ${report}`);
+    console.log(`      live window: ${memory(app.pid)}`);
+    await viewer.picture('live');
 
-  await tap();
-  await until('the picture again', live);
-  await viewer.run(`document.getElementById('stop').click()`);
-  await until('the iPad to notice', async () => (await state()) === 'stopped');
-  check('stopping on the PC reaches the iPad', true);
+    await tap();
+    await until('the end of the picture', () => viewer.run(`document.body.dataset.state === 'idle'`));
+    check('stopping on the iPad closes the picture', (await state()) === 'stopped');
+    check('the window recovers its size', await until('the first size', () => viewer.run('innerWidth === 1040 && innerHeight === 660')).catch(() => false));
 
-  await viewer.run(`document.getElementById('renew').click()`);
-  await tap();
-  await until('the old code to be refused', async () => (await state()) === (page ? 'busy' : 'code'), 25000);
-  check('an old code stops working', true);
+    await tap();
+    await until('the picture again', live);
+    await viewer.run(`document.getElementById('stop').click()`);
+    await until('the iPad to notice', async () => (await state()) === 'stopped');
+    check('stopping on the PC reaches the iPad', true);
 
-  // The device scans the new code.
-  await sender.run(`location.hash = ${JSON.stringify(await viewer.run(page ? "new URL(relay.url).hash" : "'#' + document.getElementById('code').textContent"))}; 0`);
-  await until('the new code', async () => (await state()) === 'ready');
-  // Closing Safari gives no notice. Here, the whole browser is killed.
-  await tap();
-  await until('the picture once more', live);
-  await sleep(1000);
-  const killed = Date.now();
-  kill(started.pop());
-  await until('the first warning', () => viewer.run(`document.body.classList.contains('waiting')`));
-  const warned = Date.now();
-  await viewer.picture('waiting');
-  await until('the end', () => viewer.run(`document.body.dataset.state === 'idle' && notice === 'lost'`));
-  check('losing the device is noticed', true, `warning after ${((warned - killed) / 1000).toFixed(1)} s, end after ${((Date.now() - killed) / 1000).toFixed(1)} s`);
-  await sleep(700);
-  await viewer.picture('lost');
+    await viewer.run(`document.getElementById('renew').click()`);
+    await tap();
+    await until('the old code to be refused', async () => (await state()) === (page ? 'busy' : 'code'), 25000);
+    check('an old code stops working', true);
+
+    // The device scans the new code.
+    await sender.run(`location.hash = ${JSON.stringify(await viewer.run(page ? "new URL(relay.url).hash" : "'#' + document.getElementById('code').textContent"))}; 0`);
+    await until('the new code', async () => (await state()) === 'ready');
+  } else {
+    const network = await badNetwork();
+    // Both sides only learn the addresses in the middle.
+    await sender.run(`(() => {
+      const pairs = ${JSON.stringify(network.pairs)};
+      const only = (sdp, port) => sdp.replace(/a=candidate.*\\r\\n/, 'MIDDLE').replace(/a=candidate.*\\r\\n/g, '')
+        .replace('MIDDLE', 'a=candidate:1 1 udp 2113937151 127.0.0.1 ' + port + ' typ host\\r\\n');
+      const through = (send) => async (offer) => {
+        const [forPc, forDevice] = pairs.shift();
+        return only(await send(only(offer, forPc)), forDevice);
+      };
+      sendToPc = through(sendToPc);
+      sendThroughRelay = through(sendThroughRelay);
+    })()`);
+    await tap();
+    await until('the picture', live);
+    const log = () => readFileSync(join(folder, 'asoma.log'), 'utf8');
+    check('the log says when it starts', log().includes('sharing started'));
+    await sleep(3000);
+
+    network.lose(20);
+    await until('the weak connection', () => viewer.run(`document.body.classList.contains('weak')`), 20000);
+    await until('the log', () => /weak connection: [1-9]/.test(log()));
+    check('a weak connection is explained', true, /weak connection: (.*)/.exec(log())[1]);
+    await viewer.picture('weak');
+    network.lose(0);
+    await until('a good connection', () => log().includes('good again'), 30000);
+    check('it notices when the network improves', true);
+
+    // What only the device can know.
+    await sender.run(`dispatchEvent(new Event('offline')); 0`);
+    await until('the lack of network', () => log().includes('the device was without a network'));
+    await sender.run(`for (const end = Date.now() + 6000; Date.now() < end;); 0`);
+    await until('the pause', () => /iOS paused the page for [5-9] s/.test(log()));
+    check('the device tells what happened to it', true);
+    check('the PC stays awake', await viewer.run(`session.lock?.released === false`));
+
+    // Nothing arrives for a while, as if the device were out of reach.
+    const time = await sender.run(`document.getElementById('time').textContent`);
+    const cut = Date.now();
+    network.lose(100);
+    await until('the warning', () => viewer.run(`document.body.classList.contains('waiting')`));
+    await until('the page to notice', async () => (await state()) === 'recovering', 30000);
+    await sender.picture('device-recovering');
+    const noticed = Date.now();
+    network.lose(0);
+    await until('the picture to return', async () => (await state()) === 'sharing' && viewer.run(
+      `document.body.dataset.state === 'live' && !document.body.classList.contains('waiting') && session.live`), 30000);
+    check('the picture returns by itself after a cut', true, `noticed after ${((noticed - cut) / 1000).toFixed(1)} s, back ${((Date.now() - noticed) / 1000).toFixed(1)} s later`);
+    const returned = await frames();
+    await sleep(2000);
+    check('it moves again', (await frames()) > returned);
+    check('the time goes on', (await sender.run(`document.getElementById('time').textContent`)) > time);
+    check('the log explains the cut', /no signal from the device/.test(log()) && /signal is back after/.test(log()));
+
+    // Closing Safari gives no notice. Here, the whole browser is killed.
+    const killed = Date.now();
+    kill(started.pop());
+    await until('the first warning', () => viewer.run(`document.body.classList.contains('waiting')`));
+    const warned = Date.now();
+    await viewer.picture('waiting');
+    await until('the end', () => viewer.run(`document.body.dataset.state === 'idle' && notice.startsWith('lost')`), 40000);
+    check('losing the device is noticed', Date.now() - killed < 32000, `warning after ${((warned - killed) / 1000).toFixed(1)} s, end after ${((Date.now() - killed) / 1000).toFixed(1)} s`);
+    await sleep(700);
+    await viewer.picture('lost');
+
+    check('the log says why it ended', /end of sharing after .*vanished|end of sharing after .*weak/.test(log()));
+  }
 
   viewer.send('Page.close');
   await sleep(4000);
@@ -291,8 +378,8 @@ try {
 } finally {
   // Only the processes started above, with their children.
   started.forEach(kill);
-  if (failures && existsSync(join(folder, 'asoma.log'))) {
-    console.log((await import('node:fs')).readFileSync(join(folder, 'asoma.log'), 'utf8').slice(-3000));
+  if ((failures || cuts) && existsSync(join(folder, 'asoma.log'))) {
+    console.log(readFileSync(join(folder, 'asoma.log'), 'utf8').slice(-3000));
   }
   await sleep(1000);
   rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });

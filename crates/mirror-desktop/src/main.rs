@@ -10,7 +10,7 @@ mod service;
 mod window;
 
 use std::error::Error;
-use std::path::Path;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use mirror_config::Config;
@@ -37,7 +37,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     let settings = mirror_config::default_path();
     let stored = settings.as_deref().map(Config::load).transpose()?.flatten();
     let config = stored.unwrap_or_default();
-    start_logging(&config, settings.as_deref());
+    start_logging(&config);
 
     if tauri::webview_version().is_err() {
         return Err(
@@ -65,6 +65,8 @@ fn run() -> Result<(), Box<dyn Error>> {
             commands::refuse,
             commands::fit_window,
             commands::set_fullscreen,
+            commands::note,
+            commands::open_log,
         ])
         .setup(|app| {
             window::add_tray(app)?;
@@ -85,9 +87,14 @@ fn run() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// The log, next to the settings.
+fn log_path() -> Option<PathBuf> {
+    mirror_config::default_path().map(|settings| settings.with_file_name(LOG_FILE))
+}
+
 /// There is no console, so the log always goes to a file of limited size.
-fn start_logging(config: &Config, settings: Option<&Path>) {
-    let file = settings.map(|path| CappedFile::open(&path.with_file_name(LOG_FILE)));
+fn start_logging(config: &Config) {
+    let file = log_path().map(|path| CappedFile::open(&path));
     let (file, error) = match file.transpose() {
         Ok(file) => (file, None),
         Err(error) => (None, Some(error)),

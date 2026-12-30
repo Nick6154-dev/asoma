@@ -3,21 +3,24 @@
 /**
  * Every text of the window. Loaded before main.js.
  *
- * `idle`, `ended`, `lost` and `failed` are the heading and the explanation of
+ * `idle`, `ended`, `lost…` and `failed` are the heading and the explanation of
  * the first screen, depending on how the last session finished.
  */
 const TEXT = {
   es: {
     idle: ['Apunta aquí con la cámara de tu iPhone o iPad', 'Se abrirá una página. Toca Compartir pantalla y elige Compartir toda la pantalla.'],
     ended: ['El dispositivo dejó de compartir', 'Para volver a empezar, toca Compartir pantalla en Safari o escanea el código.'],
-    lost: ['Se perdió la conexión', 'Quizá se cerró Safari o el dispositivo salió de la red Wi-Fi. Vuelve a escanear el código.'],
+    lost: ['Se perdió la conexión', 'El dispositivo dejó de responder de golpe. Quizá se bloqueó, salió de la red Wi-Fi o iOS cerró Safari. Vuelve a escanear el código.'],
+    lostWeak: ['Se perdió la conexión', 'La Wi-Fi ya iba mal antes del corte. Acerca los dos al router y vuelve a escanear el código.'],
+    lostOffline: ['Este PC se quedó sin red', 'Comprueba la conexión del PC y vuelve a escanear el código.'],
     failed: ['No se pudo conectar', 'Comprueba que los dos están en la misma red Wi-Fi y vuelve a escanear el código.'],
     trust: 'Safari avisará de que la conexión no es privada, porque la página está en este PC. Toca Mostrar detalles y luego Visitar este sitio web.',
     cable: (name) => `${name} está conectado por cable, pero la imagen por cable aún no está disponible. Usa el código.`,
     noNetwork: 'Conecta este PC a tu red para ver el código.',
     qr: 'Código QR que abre la página en el dispositivo',
     connecting: 'Conectando',
-    waiting: 'Sin señal del dispositivo. Esperando.',
+    waiting: 'Sin señal del dispositivo. Intentando recuperarla.',
+    weak: 'La conexión va mal',
     openHelp: '¿No funciona?',
     renew: 'Cambiar código',
     language: 'English',
@@ -39,6 +42,9 @@ const TEXT = {
     networkText: 'Los dos tienen que estar en la misma red Wi-Fi. Si Windows pregunta por el firewall, permite el acceso.',
     soundTitle: 'No se oye nada',
     soundText: 'Safari envía la imagen, pero no el sonido.',
+    cutTitle: 'Se corta la imagen',
+    cutText: 'Acerca los dos al router y no bloquees el dispositivo. El registro guarda la causa.',
+    openLog: 'Abrir registro',
     manualTitle: 'No puedo escanear el código',
     manualAddress: 'Escribe en Safari',
     manualCode: 'y usa el código',
@@ -46,14 +52,17 @@ const TEXT = {
   en: {
     idle: ['Point your iPhone or iPad camera here', 'A page will open. Tap Share screen and choose Share Entire Screen.'],
     ended: ['The device stopped sharing', 'To start again, tap Share screen in Safari or scan the code.'],
-    lost: ['The connection was lost', 'Safari may have been closed, or the device left the Wi-Fi network. Scan the code again.'],
+    lost: ['The connection was lost', 'The device suddenly stopped answering. It may have been locked, left the Wi-Fi network, or iOS closed Safari. Scan the code again.'],
+    lostWeak: ['The connection was lost', 'The Wi-Fi was already weak before the cut. Move both closer to the router and scan the code again.'],
+    lostOffline: ['This PC lost its network', 'Check the connection of the PC and scan the code again.'],
     failed: ['Could not connect', 'Check that both are on the same Wi-Fi network and scan the code again.'],
     trust: 'Safari will warn that the connection is not private, because the page is on this PC. Tap Show Details, then visit this website.',
     cable: (name) => `${name} is connected by cable, but video over the cable is not available yet. Use the code.`,
     noNetwork: 'Connect this PC to your network to see the code.',
     qr: 'QR code that opens the page on the device',
     connecting: 'Connecting',
-    waiting: 'No signal from the device. Waiting.',
+    waiting: 'No signal from the device. Trying to get it back.',
+    weak: 'The connection is weak',
     openHelp: 'Not working?',
     renew: 'Change code',
     language: 'Español',
@@ -75,6 +84,9 @@ const TEXT = {
     networkText: 'Both must be on the same Wi-Fi network. If Windows asks about the firewall, allow access.',
     soundTitle: 'There is no sound',
     soundText: 'Safari sends the picture, but not the sound.',
+    cutTitle: 'The picture stops',
+    cutText: 'Move both closer to the router and do not lock the device. The log keeps the reason.',
+    openLog: 'Open log',
     manualTitle: 'I cannot scan the code',
     manualAddress: 'Type in Safari',
     manualCode: 'and use the code',

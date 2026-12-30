@@ -1,14 +1,19 @@
 //! What the window can ask the program to do.
 
+use std::path::PathBuf;
+use std::process::Command;
+
 use mirror_platform::AppleKind;
 use mirror_web::Refusal;
 use qrcode::{Color, EcLevel, QrCode};
 use serde::Serialize;
 use tauri::{State, WebviewWindow};
-use tracing::warn;
+use tracing::{info, warn};
 
 use crate::service::{self, Service};
 use crate::window;
+
+const MAX_NOTE_CHARS: usize = 300;
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -104,6 +109,36 @@ pub fn fit_window(window: WebviewWindow, picture: Option<(f64, f64)>) -> Result<
 pub fn set_fullscreen(window: WebviewWindow, enabled: bool) -> Result<()> {
     window
         .set_fullscreen(enabled)
+        .map_err(|error| error.to_string())
+}
+
+/// Writes what happens to a shared screen to the log.
+#[tauri::command]
+pub fn note(text: String, warning: bool) {
+    // Part of the text may come from the device.
+    let text: String = text
+        .chars()
+        .filter(|char| !char.is_control())
+        .take(MAX_NOTE_CHARS)
+        .collect();
+    if warning {
+        warn!(target: "sharing", "{text}");
+    } else {
+        info!(target: "sharing", "{text}");
+    }
+}
+
+#[tauri::command]
+pub fn open_log() -> Result<()> {
+    let windows = std::env::var_os("SystemRoot").map(PathBuf::from);
+    let (Some(windows), Some(log)) = (windows, crate::log_path()) else {
+        return Err("the log has no place".into());
+    };
+    // The full path, so another program with the same name is never used.
+    Command::new(windows.join("notepad.exe"))
+        .arg(log)
+        .spawn()
+        .map(drop)
         .map_err(|error| error.to_string())
 }
 

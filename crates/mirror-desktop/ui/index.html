@@ -9,6 +9,7 @@
 <script src="secret.js" defer></script>
 <script src="text.js" defer></script>
 <script src="relay.js" defer></script>
+<script src="health.js" defer></script>
 <script src="main.js" defer></script>
 </head>
 <body data-state="idle">
@@ -27,6 +28,7 @@
   <p id="connecting" data-text="connecting"></p>
   <video id="video" autoplay muted playsinline></video>
   <p id="waiting" role="alert" data-text="waiting"></p>
+  <p id="weak" role="status" data-text="weak"></p>
 </div>
 
 <footer id="foot">
@@ -48,6 +50,7 @@
     <div><h2 data-text="sidewaysTitle"></h2><p data-text="sidewaysText"></p></div>
     <div><h2 data-text="networkTitle"></h2><p data-text="networkText"></p></div>
     <div><h2 data-text="soundTitle"></h2><p data-text="soundText"></p></div>
+    <div><h2 data-text="cutTitle"></h2><p><span data-text="cutText"></span> <button id="open-log" data-text="openLog"></button></p></div>
     <div id="manual">
       <h2 data-text="manualTitle"></h2>
       <p><span data-text="manualAddress"></span> <b id="address"></b> <span data-text="manualCode"></span> <b id="code"></b>.</p>

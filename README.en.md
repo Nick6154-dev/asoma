@@ -45,6 +45,12 @@ You should not see this warning: the QR code opens `asoma.kante.cc`. It only app
 - **No cable connection.** The program detects a device connected by USB, but cannot receive its picture yet.
 - **Protected apps.** Some video apps may hide their content while the screen is shared.
 
+## If the picture stops
+
+The device tries to connect again by itself for one minute. If it cannot, the PC shows the most likely reason: weak Wi-Fi, a PC without a network, or a device that stopped answering.
+
+The log keeps the details: lost packets, delay, cuts, and whether iOS paused Safari. Open it from **Not working? > Open log**. It never leaves your PC.
+
 ## Privacy
 
 - The video does not go through any server.

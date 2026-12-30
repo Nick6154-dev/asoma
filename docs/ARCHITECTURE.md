@@ -57,8 +57,12 @@ Un código de seis caracteres impide que otro dispositivo de la red envíe su pa
 ### 5. Girar a mano
 Safari captura la pantalla del iPhone siempre en vertical y no marca el giro en la imagen. La página tampoco lo sabe cuando hay otra app delante. Por eso la ventana tiene un botón: es la persona quien ve cuál es la posición correcta. El giro es una transformación de CSS y no vuelve a codificar nada.
 
-### 6. Detectar que el dispositivo desaparece
-Al cerrar Safari no llega ninguna despedida. La ventana cuenta cada segundo los datos y las respuestas de comprobación. Tras 4 segundos sin ninguna, avisa; tras 10, termina. Contar las comprobaciones evita confundir una pantalla quieta con un corte.
+### 6. Cortes: detectar, recuperar y explicar
+Al cerrar Safari no llega ninguna despedida. La ventana cuenta cada segundo los datos y las respuestas de comprobación. Tras 4 segundos sin ninguna, avisa; tras 25, termina. Contar las comprobaciones evita confundir una pantalla quieta con un corte.
+
+Mientras tanto, la página del dispositivo sigue capturando y lo intenta de nuevo durante un minuto con una conexión y una oferta nuevas, por el mismo camino que la primera. Así no hay que volver a dar permiso. La ventana reconoce que es la continuación y no cambia de tamaño ni de giro.
+
+`health.js` mide la pérdida de paquetes y el retraso de los últimos cinco segundos. Escribe en el registro los cambios y un resumen por minuto, y elige la causa que se muestra. La página envía cada cinco segundos lo que solo ella sabe: si iOS la pausó, si se quedó sin red y qué limita al codificador.
 
 ### 7. Qué lleva el ejecutable
 `asoma.exe` incluye la interfaz y la página. Solo depende de WebView2, que ya está en Windows 11 y en casi todos los Windows 10. El instalador lo incluye completo (288 MB) para no necesitar Internet.
