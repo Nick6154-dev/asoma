@@ -17,7 +17,7 @@
     "license": "GPL-3.0-only",
     "windows": {
       "webviewInstallMode": { "type": "offlineInstaller" },
-      "nsis": { "languages": ["Spanish", "English"], "displayLanguageSelector": false }
+      "nsis": { "compression": "none", "languages": ["Spanish", "English"], "displayLanguageSelector": false }
     }
   }
 }
