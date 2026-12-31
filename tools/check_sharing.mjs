@@ -10,6 +10,9 @@
 // Needs Node 22 or later and nothing else. Screenshots go to the folder, if
 // one is given. Safari is NOT tested: only a real iPad can do that. The shared
 // picture is drawn by this script, so the real screen is never captured.
+//
+// Do not run it as administrator: WebView2 then ignores the environment, and
+// needs the registry value that `.github/workflows/ci.yml` writes.
 
 import { execFileSync, spawn } from 'node:child_process';
 import { createSocket } from 'node:dgram';
@@ -163,6 +166,8 @@ try {
   check('the language changes', (await viewer.run(`document.querySelector('h1').textContent`)) !== '' && (await viewer.run(`document.documentElement.lang`)) !== 'unknown');
   await viewer.run(`document.getElementById('language').click()`);
 
+  // A small screen may not have room for all of it.
+  const firstSize = await viewer.run(`innerWidth + 'x' + innerHeight`);
   const { address } = status.link;
   const url = page
     ? await until('the public page', () => viewer.run('relayQr && relay.url'))
@@ -284,7 +289,7 @@ try {
     await tap();
     await until('the end of the picture', () => viewer.run(`document.body.dataset.state === 'idle'`));
     check('stopping on the iPad closes the picture', (await state()) === 'stopped');
-    check('the window recovers its size', await until('the first size', () => viewer.run('innerWidth === 1040 && innerHeight === 660')).catch(() => false));
+    check('the window recovers its size', await until('the first size', () => viewer.run(`innerWidth + 'x' + innerHeight === '${firstSize}'`)).catch(() => false));
 
     await tap();
     await until('the picture again', live);

@@ -49,5 +49,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: cargo build --release --locked
+      # This user is an administrator, and then WebView2 ignores the environment.
+      - name: Let the checks connect to the window
+        run: >-
+          New-Item -Force HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments |
+          New-ItemProperty -Name asoma.exe -Value '--remote-debugging-port=9333 --allow-loopback-in-peer-connection'
       - run: node tools/check_sharing.mjs target/release/asoma.exe
       - run: node tools/check_sharing.mjs target/release/asoma.exe --cuts
+        if: ${{ !cancelled() }}
