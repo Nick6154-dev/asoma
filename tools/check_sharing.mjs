@@ -23,6 +23,8 @@ import { join, resolve } from 'node:path';
 
 const APP_PORT = 9333;
 const SENDER_PORT = 9334;
+/** The first start of WebView2 on a new machine can take over 15 seconds. */
+const START_LIMIT_MS = 60000;
 const BROWSERS = [
   'C:/Program Files/Google/Chrome/Application/chrome.exe',
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
@@ -60,7 +62,7 @@ class Tab {
     const target = await until(`a page on port ${port}`, async () => {
       const targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
       return targets.find((item) => item.type === 'page' && matches(item.url));
-    });
+    }, START_LIMIT_MS);
     const tab = new Tab();
     tab.waiting = new Map();
     tab.next = 1;
@@ -149,6 +151,7 @@ writeFileSync(join(folder, 'config.toml'), `[log]\nlevel = "debug"\n[web]\npage 
 
 const started = [];
 try {
+  const opened = Date.now();
   const app = spawn(program, [], {
     env: {
       ...process.env,
@@ -158,8 +161,9 @@ try {
   });
   started.push(app);
   const viewer = await Tab.open(APP_PORT, (url) => url.includes('tauri.localhost'));
+  const ready = `ready after ${((Date.now() - opened) / 1000).toFixed(1)} s`;
   const status = await until('the code', () => viewer.run(`window.__TAURI__.core.invoke('status')`));
-  check('the window shows a QR code', await viewer.run(`document.querySelector('#qr path').getAttribute('d').length > 500`));
+  check('the window shows a QR code', await viewer.run(`document.querySelector('#qr path').getAttribute('d').length > 500`), ready);
   await sleep(1500);
   console.log(`      idle window: ${memory(app.pid)}`);
   await viewer.run(`document.getElementById('language').click()`);
