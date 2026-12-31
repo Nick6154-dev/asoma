@@ -4,8 +4,7 @@ use mirror_web::Offer;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{
-    App, AppHandle, Emitter, LogicalSize, Manager, PhysicalSize, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder,
+    App, AppHandle, Emitter, Manager, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 use tokio::sync::mpsc;
 use tracing::error;
@@ -32,8 +31,9 @@ pub fn open(app: &AppHandle) {
             .title("Asoma")
             .inner_size(FIRST_SIZE.0, FIRST_SIZE.1)
             .min_inner_size(MIN_SIZE.0, MIN_SIZE.1)
+            .center()
             .build()
-            .map(drop),
+            .and_then(|window| fit(&window, None)),
     };
     if let Err(error) = result {
         error!(%error, "cannot open the window");
@@ -41,16 +41,13 @@ pub fn open(app: &AppHandle) {
 }
 
 /// Gives the window the shape of `picture`, or its first size without one.
+/// Never larger than the screen.
 ///
 /// A window that fills the screen is left alone: the user chose that size.
 pub fn fit(window: &WebviewWindow, picture: Option<(f64, f64)>) -> tauri::Result<()> {
     if window.is_maximized()? || window.is_fullscreen()? {
         return Ok(());
     }
-    let Some(picture) = picture else {
-        window.set_size(LogicalSize::new(FIRST_SIZE.0, FIRST_SIZE.1))?;
-        return window.center();
-    };
     let monitor = window.current_monitor()?.or(window.primary_monitor()?);
     let Some(monitor) = monitor else {
         return Ok(());
@@ -60,17 +57,31 @@ pub fn fit(window: &WebviewWindow, picture: Option<(f64, f64)>) -> tauri::Result
         window.outer_size()?,
         window.inner_size()?,
     );
+    let share = if picture.is_some() {
+        MAX_SCREEN_SHARE
+    } else {
+        1.0
+    };
     let free = (
-        f64::from(screen.width) * MAX_SCREEN_SHARE
-            - f64::from(outer.width.saturating_sub(inner.width)),
-        f64::from(screen.height) * MAX_SCREEN_SHARE
-            - f64::from(outer.height.saturating_sub(inner.height)),
+        f64::from(screen.width) * share - f64::from(outer.width.saturating_sub(inner.width)),
+        f64::from(screen.height) * share - f64::from(outer.height.saturating_sub(inner.height)),
     );
-    if let Some((width, height)) = largest(picture, free) {
+    let size = match picture {
+        Some(picture) => largest(picture, free),
+        None => Some(first_size(monitor.scale_factor(), free)),
+    };
+    if let Some((width, height)) = size {
         window.set_size(PhysicalSize::new(width, height))?;
         window.center()?;
     }
     Ok(())
+}
+
+fn first_size(scale: f64, free: (f64, f64)) -> (f64, f64) {
+    (
+        (FIRST_SIZE.0 * scale).min(free.0),
+        (FIRST_SIZE.1 * scale).min(free.1),
+    )
 }
 
 /// Largest size with the shape of `picture` that fits in `free`. Small pictures
@@ -135,5 +146,13 @@ mod tests {
         assert_eq!(largest((301.5, 655.5), screen), Some((414.0, 900.0)));
         assert_eq!(largest((0.0, 0.0), screen), None);
         assert_eq!(largest((640.0, 480.0), (-5.0, 10.0)), None);
+    }
+
+    #[test]
+    fn the_first_size_fits_in_small_screens() {
+        assert_eq!(first_size(1.0, (1904.0, 1001.0)), (1040.0, 660.0));
+        assert_eq!(first_size(1.5, (1904.0, 1001.0)), (1560.0, 990.0));
+        assert_eq!(first_size(1.0, (1008.0, 681.0)), (1008.0, 660.0));
+        assert_eq!(first_size(1.25, (1346.0, 680.0)), (1300.0, 680.0));
     }
 }

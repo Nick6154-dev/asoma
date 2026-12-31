@@ -289,7 +289,7 @@ try {
     await tap();
     await until('the end of the picture', () => viewer.run(`document.body.dataset.state === 'idle'`));
     check('stopping on the iPad closes the picture', (await state()) === 'stopped');
-    check('the window recovers its size', await until('the first size', () => viewer.run(`innerWidth + 'x' + innerHeight === '${firstSize}'`)).catch(() => false));
+    check('the window recovers its size', await until('the first size', () => viewer.run(`innerWidth + 'x' + innerHeight === '${firstSize}'`)).catch(() => false), `${firstSize}, now ${await viewer.run(`innerWidth + 'x' + innerHeight`)}`);
 
     await tap();
     await until('the picture again', live);
